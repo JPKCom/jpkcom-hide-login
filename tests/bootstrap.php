@@ -28,7 +28,8 @@ function update_option( $k, $v ) { $GLOBALS['__options'][ $k ] = $v; return true
 function delete_option( $k ) { unset( $GLOBALS['__options'][ $k ] ); return true; }
 function get_transient( $k ) { return $GLOBALS['__transients'][ $k ] ?? false; }
 function set_transient( $k, $v, $t = 0 ) { $GLOBALS['__transients'][ $k ] = $v; return true; }
-function delete_transient( $k ) { unset( $GLOBALS['__transients'][ $k ] ); return true; }
+// Like core: false when there was nothing to delete (1.2.14, tests/test-cli.php).
+function delete_transient( $k ) { $had = isset( $GLOBALS['__transients'][ $k ] ); unset( $GLOBALS['__transients'][ $k ] ); return $had; }
 function apply_filters( $tag, $val ) { $cb = $GLOBALS['__filters'][ $tag ] ?? null; return $cb ? $cb( $val ) : $val; }
 function add_filter( $tag, $cb, $prio = 10, $args = 1 ) { $GLOBALS['__filters'][ $tag ] = $cb; }
 function add_action( $tag, $cb, $prio = 10, $args = 1 ) {}

@@ -267,6 +267,11 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @return void
 	 */
 	private function whitelist_add( string $ip ): void {
+		if ( in_array( trim( $ip ), $this->ip_manager->get_whitelist(), true ) ) {
+			\WP_CLI::success( 'IP address is already whitelisted: ' . trim( $ip ) );
+			return;
+		}
+
 		$success = $this->ip_manager->add_to_whitelist( $ip );
 
 		if ( $success ) {
@@ -284,6 +289,11 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @return void
 	 */
 	private function whitelist_remove( string $ip ): void {
+		if ( ! in_array( trim( $ip ), $this->ip_manager->get_whitelist(), true ) ) {
+			\WP_CLI::error( 'IP address is not on the whitelist: ' . trim( $ip ) );
+			return;
+		}
+
 		$success = $this->ip_manager->remove_from_whitelist( $ip );
 
 		if ( $success ) {
@@ -375,6 +385,13 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @return void
 	 */
 	private function blocked_clear(): void {
+		if ( [] === $this->ip_manager->get_blocked_ips() ) {
+			// Also removes an empty or expired leftover list.
+			$this->ip_manager->clear_all_blocks();
+			\WP_CLI::success( 'No IPs are currently blocked. Nothing to clear.' );
+			return;
+		}
+
 		$success = $this->ip_manager->clear_all_blocks();
 
 		if ( $success ) {

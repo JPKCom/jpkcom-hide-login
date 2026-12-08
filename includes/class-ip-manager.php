@@ -319,7 +319,11 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return bool True on success, false on failure.
 	 */
 	public function clear_all_blocks(): bool {
-		return delete_transient( self::BLOCKED_IPS_KEY );
+		// delete_transient() is false when there was nothing to delete; an empty
+		// block list is what clearing asks for, so that is success too (1.2.14).
+		delete_transient( self::BLOCKED_IPS_KEY );
+
+		return false === get_transient( self::BLOCKED_IPS_KEY );
 	}
 
 	/**

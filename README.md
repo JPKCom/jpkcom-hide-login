@@ -3,16 +3,16 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.2.13  
+**Version:** 1.2.14  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
 **Tags:** Login, Security, Brute Force Protection, Hide Login, Custom Login URL  
 **Requires at least:** 6.9  
-**Tested up to:** 7.1  
+**Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.2.13  
+**Stable tag:** 1.2.14  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -487,6 +487,12 @@ The plugin uses WordPress options and transients:
 ---
 
 ## Changelog
+
+### 1.2.14
+* Fixed: `wp jpkcom-hide-login blocked clear` with nothing blocked ended with "Error: Failed to clear blocked IPs." and exit status 1, so a script or cron job that clears the list failed whenever it was empty. It now says that nothing is blocked and succeeds
+* Fixed: `wp jpkcom-hide-login whitelist add` for an address already on the whitelist said it was added; it now says it is already whitelisted. `whitelist remove` for an address that is not on the whitelist said "Failed to remove"; it now says the address is not on the whitelist (exit status 1 as before)
+* Fixed: a JPKCom plugin installed as a Git worktree or submodule, where `.git` is a file rather than a folder, is now recognised as a version-control checkout and is no longer offered the release package, which would have replaced the working tree. WordPress 7.2's own automatic updater checks the same way (updater 1.5.1)
+* Changed: `Tested up to` raised to WordPress 7.2 (tested against 7.2-RC6), and tested with WP-CLI 3.0.1
 
 ### 1.2.13
 * Changed: with `WP_DEBUG` on, updater messages in the debug log now read `JPKCom Plugin Updater: …` like those of every other JPKCom plugin, instead of `[JPKCom Hide Login] Updater: …`. Nothing else changes for a running site: update, checksum and leader logic are untouched (updater 1.5.0), and the plugin's own diagnostics keep their prefix. Background: the bundled updater is the unmodified JPKCom family copy again. Since 1.2.7 this plugin's copy logged through its own helper instead of `error_log()`; that was its only difference, and it had to be carried into every updater release by hand
