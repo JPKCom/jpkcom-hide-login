@@ -1,0 +1,552 @@
+<?php
+/**
+ * Integration tests against a real WordPress.
+ *
+ * The unit tests stub WordPress, so a leak or a lock-out that core causes goes
+ * unnoticed there - up to 1.2.14 that hid half a dozen of each. This runner
+ * walks the real request paths in four layouts: a single site, WordPress in a
+ * subdirectory, core in its own directory and a subdirectory multisite.
+ *
+ *     tests/integration/lab up [wp-version]
+ *     php tests/integration/run.php [single|subdir|coredir|ms ...]
+ *     tests/integration/lab down
+ *
+ * @package JPKCom_Hide_Login
+ * @since 1.3.0
+ */
+
+declare(strict_types=1);
+
+const LAB  = __DIR__ . '/lab';
+const SLUG = 'geheimtuer';
+
+$GLOBALS['ok']  = 0;
+$GLOBALS['bad'] = [];
+
+function chk( string $name, bool $cond, string $detail = '' ): void {
+	if ( $cond ) {
+		$GLOBALS['ok']++;
+		echo "  PASS  {$name}\n";
+		return;
+	}
+	$GLOBALS['bad'][] = $name;
+	echo "  FAIL  {$name}" . ( '' !== $detail ? '  (' . substr( $detail, 0, 300 ) . ')' : '' ) . "\n";
+}
+
+function section( string $t ): void { echo "\n{$t}\n"; }
+
+function sh( array $cmd, ?int &$status = null, string $stdin = '' ): string {
+	$p = proc_open( $cmd, [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'redirect', 1 ] ], $pipes );
+	fwrite( $pipes[0], $stdin );
+	fclose( $pipes[0] );
+	$out    = (string) stream_get_contents( $pipes[1] );
+	$status = proc_close( $p );
+	return trim( $out );
+}
+
+/** One site of the lab. */
+final class Site {
+	public string $host;
+	private static int $ip = 1;
+
+	public function __construct( public string $name, string $layout ) {
+		$this->host = "http://{$name}.lab.test:18099";
+		$out        = sh( [ LAB, 'new', $name, $layout ], $status );
+		if ( 0 !== $status ) {
+			fwrite( STDERR, "could not create site {$name}: {$out}\n" );
+			exit( 2 );
+		}
+	}
+
+	public function wp( string ...$args ): string { return sh( [ LAB, 'wp', $this->name, ...$args ] ); }
+	public function wp_status( string ...$args ): int { sh( [ LAB, 'wp', $this->name, ...$args ], $s ); return $s; }
+	public function eval( string $php ): string { return $this->wp( 'eval', $php ); }
+	public function mu( string $file, string $php ): void {
+		sh( [ 'docker', 'exec', '-i', 'jpkcom-hide-login-lab-web', 'bash', '-c', 'cat > "$(cat /sites/.' . $this->name . '.path)/wp-content/mu-plugins/' . $file . '"' ], $s, "<?php\n" . $php );
+	}
+	public function exec( string $bash ): string {
+		return sh( [ 'docker', 'exec', 'jpkcom-hide-login-lab-web', 'bash', '-c', 'cd "$(cat /sites/.' . $this->name . '.path)" && ' . $bash ] );
+	}
+	/** A fresh public client address. */
+	public static function ip(): string { return '198.51.100.' . self::$ip++; }
+
+	/** @return array{status:int,location:string,head:string,body:string} */
+	public function get( string $path, array $args = [], ?string $ip = null ): array {
+		$raw = sh( [ LAB, 'curl', $this->name, $path, '-i', '-H', 'X-Forwarded-For: ' . ( $ip ?? '203.0.113.200' ), ...$args ] );
+		do {
+			[ $head, $raw ] = array_pad( preg_split( "/\r?\n\r?\n/", $raw, 2 ), 2, '' );
+		} while ( preg_match( '#^HTTP/\S+ 100#', $head ) );
+		preg_match( '#^HTTP/\S+ (\d+)#', $head, $m );
+		preg_match( '/^Location: (.*)$/mi', $head, $l );
+		return [ 'status' => (int) ( $m[1] ?? 0 ), 'location' => trim( $l[1] ?? '' ), 'head' => $head, 'body' => $raw ];
+	}
+
+	public function login( string $path, string $user, string $pass, ?string $ip = null, string $jar = '' ): array {
+		$args = [ '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check', '--data-urlencode', "log={$user}", '--data-urlencode', "pwd={$pass}" ];
+		if ( '' !== $jar ) {
+			array_push( $args, '-c', $jar );
+		}
+		return $this->get( $path, $args, $ip );
+	}
+
+	/** Mails captured since the last call. */
+	public function mails(): array {
+		$raw = $this->exec( 'cat wp-content/mails.log 2>/dev/null; rm -f wp-content/mails.log' );
+		return array_values( array_filter( array_map( fn( $l ) => json_decode( $l, true ), explode( "\n", $raw ) ) ) );
+	}
+}
+
+const MAIL_TRAP = <<<'PHP'
+add_filter( 'pre_wp_mail', function ( $r, $a ) {
+	file_put_contents( WP_CONTENT_DIR . '/mails.log', json_encode( [ 'to' => $a['to'], 'subject' => $a['subject'], 'message' => $a['message'] ] ) . "\n", FILE_APPEND );
+	@chmod( WP_CONTENT_DIR . '/mails.log', 0666 );
+	return true;
+}, 10, 2 );
+PHP;
+
+function leaks( array $r, string $slug = SLUG ): bool { return str_contains( $r['location'] . $r['head'] . $r['body'], $slug ); }
+function form( array $r ): bool { return 200 === $r['status'] && str_contains( $r['body'], 'id="loginform"' ); }
+function brief( array $r ): string { return $r['status'] . ' ' . $r['location'] . ' ' . trim( preg_replace( '/\s+/', ' ', strip_tags( preg_replace( '#<(style|script)\b.*?</\1>#s', '', $r['body'] ) ) ) ); }
+function errors( array $r ): string { return preg_match( '#<div[^>]*id="login_error".*?</div>#s', $r['body'], $m ) ? trim( preg_replace( '/\s+/', ' ', strip_tags( $m[0] ) ) ) : ''; }
+function jar(): string { return (string) tempnam( sys_get_temp_dir(), 'jar' ); }
+
+/** No plugin message may show up in the debug log. */
+function check_debug_log( Site $s ): void {
+	// The lab blocks external requests; core and the updater complain about that.
+	$log = $s->exec( 'grep -vE "WordPress.org or this server|JPKCom Plugin Updater: Failed to fetch|blocked ip=" wp-content/debug.log 2>/dev/null | head -5' );
+	chk( "{$s->name}: debug.log is clean", '' === $log, $log );
+}
+
+/** Anonymous requests that must neither show the form nor disclose the slug. */
+function check_probes( Site $s, string $core = '' ): void {
+	foreach ( [
+		'/wp-login.php', '/wp-login.php?wc-ajax=1', '/wp-login.php?action=postpass', '/wp-login.php?action=confirmaction', '/wp-login.php?action=entered_recovery_mode',
+		'/wp-register.php', '/wp-register.php%C2%A0?robots=1', '/wp-register.php,?robots=1', '/wp-register.php%20?feed=old', '/xx/wp-register.php', '/index.php/wp-register.php', '/wp-signup.php',
+		'/wp-admin/', '/wp-admin/?wc-ajax=1', '/wp-admin/customize.php', '/wp-admin/async-upload.php?action=upload-attachment', '/wp-admin/options.php',
+		'/wp-admin/admin-ajax.php?page=font-library&action=x', '/wp-admin/admin-ajax.php?page=options-connectors&action=x',
+		'/wp-admin/admin-post.php?page=font-library', '/login', '/admin', '/dashboard', '/.well-known/change-password',
+	] as $p ) {
+		$r = $s->get( $core . $p );
+		// Older versions of WordPress lack some of the pages and answer with nothing.
+		chk( "{$s->name}: anonymous {$core}{$p}", ! form( $r ) && ! leaks( $r ) && ( $r['status'] >= 400 || '' === $r['body'] . $r['location'] ), brief( $r ) );
+	}
+}
+
+function test_single(): void {
+	section( 'Single site' );
+	$s = new Site( 'itsingle', 'single' );
+	$s->mu( 'mails.php', MAIL_TRAP );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	$L = '/' . SLUG . '/';
+
+	chk( 'the slug serves the login form', form( $s->get( $L ) ) );
+	chk( 'the slug works without trailing slash', form( $s->get( '/' . SLUG ) ) );
+	chk( '/?<slug> works as a fallback', form( $s->get( '/?' . SLUG ) ) );
+	chk( 'a later query key is no login request', ! form( $s->get( '/?a=1&' . SLUG ) ) );
+	check_probes( $s );
+
+	section( 'Login and logged-in requests' );
+	$j = jar();
+	$r = $s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+	chk( 'login redirects to the dashboard', 302 === $r['status'] && str_ends_with( $r['location'], '/wp-admin/' ), brief( $r ) );
+	chk( 'dashboard opens', 200 === $s->get( '/wp-admin/', [ '-b', $j ] )['status'] );
+	chk( 'customizer opens', 200 === $s->get( '/wp-admin/customize.php', [ '-b', $j ] )['status'] );
+	chk( '/admin still leads logged-in users to the dashboard', 302 === $s->get( '/admin', [ '-b', $j ] )['status'] );
+	$r = $s->get( '/.well-known/change-password', [ '-b', $j ] );
+	if ( str_contains( $s->eval( "readfile( ABSPATH . WPINC . '/canonical.php' );" ), 'wp_change_password_url' ) ) {
+		chk( 'change-password leads logged-in users to the profile', 302 === $r['status'] && str_contains( $r['location'], 'profile.php' ), brief( $r ) );
+	}
+	$r = $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ] );
+	preg_match_all( '/\sid="([^"]+)"/', preg_replace( '#<script\b.*?</script>#s', '', strstr( $r['body'], '<div class="wrap">' ) ?: '' ), $ids );
+	chk( 'settings page renders with unique ids', 200 === $r['status'] && count( $ids[1] ) > 5 && $ids[1] === array_unique( $ids[1] ), implode( ',', array_diff_assoc( $ids[1], array_unique( $ids[1] ) ) ) );
+	chk( 'masked page is not cacheable', str_contains( $s->get( $L )['head'], 'no-store' ) );
+
+	section( 'Anonymous endpoints that must keep working' );
+	$s->mu( 'nopriv.php', "add_action( 'admin_post_nopriv_it', fn() => die( 'nopriv-ok' ) ); add_action( 'wp_ajax_nopriv_it', fn() => die( 'ajax-ok' ) );
+		add_action( 'template_redirect', function () { if ( isset( \$_GET['gate'] ) ) { auth_redirect(); } if ( isset( \$_GET['force'] ) ) { wp_safe_redirect( wp_login_url() ); exit; } } );" );
+	chk( 'admin-post.php nopriv handler', 'nopriv-ok' === $s->get( '/wp-admin/admin-post.php?action=it' )['body'] );
+	chk( 'admin-ajax.php nopriv handler', 'ajax-ok' === $s->get( '/wp-admin/admin-ajax.php?action=it' )['body'] );
+	chk( 'REST index', 200 === $s->get( '/wp-json/' )['status'] );
+	$r = $s->get( '/?gate=1' );
+	chk( 'auth_redirect() on the front end does not disclose the slug', 404 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	$r = $s->get( '/?force=1' );
+	chk( 'a deliberate redirect to wp_login_url() still works', 302 === $r['status'] && leaks( $r ), brief( $r ) );
+
+	section( 'A site whose pages all ask for a login' );
+	$s->mu( 'gate.php', "add_action( 'template_redirect', function () { if ( isset( \$_COOKIE['gate'] ) && ! is_user_logged_in() ) { auth_redirect(); } } );" );
+	foreach ( [ 'message', 'theme', 'home' ] as $mode ) {
+		$s->wp( 'option', 'update', 'jpkcom_hide_login_blocked_response', $mode );
+		$g = static fn( string $p ): array => $s->get( $p, [ '-H', 'Cookie: gate=1' ] );
+		$r = $g( '/' );
+		chk( "{$mode}: the closed home page leads to the login", 302 === $r['status'] && str_contains( $r['location'], $L ), brief( $r ) );
+		$r = $g( '/hello-world/' );
+		chk( "{$mode}: other pages do not", ! leaks( $r ) && ( 'home' === $mode ? $r['location'] === $s->host . '/' : 404 === $r['status'] ), brief( $r ) );
+		$r = $g( '/wp-login.php' );
+		chk( "{$mode}: wp-login.php neither crashes nor leaks", ! leaks( $r ) && in_array( $r['status'], [ 302, 404 ], true ), brief( $r ) );
+		$r = $g( '/?gf_page=x' );
+		chk( "{$mode}: a query does not open the exception", ! leaks( $r ), brief( $r ) );
+	}
+	// Multilingual plugins: the real home page is /de/ or /?lang=de.
+	$follow = static function ( string $p ) use ( $s ): array {
+		for ( $i = 0; $i < 6; $i++ ) {
+			$r = $s->get( $p, [ '-H', 'Cookie: gate=1; lang=1' ] );
+			if ( '' === $r['location'] ) {
+				return $r;
+			}
+			$p = substr( $r['location'], strlen( $s->host ) );
+		}
+		return [ 'status' => 0 ] + $r;
+	};
+	foreach ( [ '/de/', '/?lang=de' ] as $home ) {
+		$s->mu( 'home.php', "if ( isset( \$_COOKIE['lang'] ) ) {
+			add_filter( 'home_url', fn( \$u, \$p ) => '/' === \$p ? str_replace( ':18099/', ':18099{$home}', \$u ) : \$u, 10, 2 );
+			add_filter( 'request', fn( \$q ) => 'de' === ( \$q['pagename'] ?? \$q['name'] ?? '' ) ? [] : \$q );
+		}" );
+		foreach ( [ 'message', 'theme', 'home' ] as $mode ) {
+			$s->wp( 'option', 'update', 'jpkcom_hide_login_blocked_response', $mode );
+			$r = $follow( $home );
+			chk( "{$mode}: the closed home page {$home} leads to the login", form( $r ), brief( $r ) );
+			$r = $follow( '/wp-login.php' );
+			chk( "{$mode}: and wp-login.php does not go round in circles with {$home}", in_array( $r['status'], [ 200, 404 ], true ), brief( $r ) );
+		}
+	}
+	$s->mu( 'home.php', "add_action( 'template_redirect', function () { if ( isset( \$_COOKIE['lang'] ) && '/' === \$_SERVER['REQUEST_URI'] ) { wp_redirect( '/de/' ); exit; } }, 0 );
+		add_filter( 'request', fn( \$q ) => 'de' === ( \$q['pagename'] ?? \$q['name'] ?? '' ) ? [] : \$q );" );
+	$r = $s->get( '/de/', [ '-H', 'Cookie: gate=1; lang=1' ] );
+	chk( 'home: no circle either if home_url() does not name the language', 404 === $r['status'], brief( $r ) );
+	$s->mu( 'home.php', '' );
+	$s->wp( 'option', 'delete', 'jpkcom_hide_login_blocked_response' );
+
+	section( 'Plugins that put a language directory into home_url()' );
+	$s->mu( 'lang.php', "add_filter( 'home_url', fn( \$u, \$p ) => isset( \$_COOKIE['de'] ) ? str_replace( ':18099/', ':18099/de/', \$u ) : \$u, 10, 2 );" );
+	preg_match( '#<form name="loginform"[^>]*action="([^"]+)"#', $s->get( $L, [ '-H', 'Cookie: de=1' ] )['body'], $a );
+	chk( 'the login form posts to the real login URL', $s->host . $L === ( $a[1] ?? '' ), $a[1] ?? 'no form' );
+
+	section( 'Password-protected post' );
+	$s->wp( 'post', 'create', '--post_title=Geschuetzt', '--post_name=geschuetzt', '--post_content=Inhalt', '--post_password=pp', '--post_status=publish' );
+	foreach ( [ '/', '/geschuetzt/', '/feed/' ] as $p ) {
+		chk( "no slug in {$p}", ! leaks( $s->get( $p ) ) );
+	}
+	$j = jar();
+	$r = $s->get( '/wp-login.php?action=postpass', [ '-c', $j, '-d', 'post_password=pp', '-e', $s->host . '/geschuetzt/' ] );
+	chk( 'the post password is accepted', 302 === $r['status'] && str_contains( $r['head'], 'wp-postpass_' ), brief( $r ) );
+	chk( 'and unlocks the post', str_contains( $s->get( '/geschuetzt/', [ '-b', $j ] )['body'], 'Inhalt' ) );
+	$tc = [ '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check' ];
+	foreach ( [
+		'action overridden in the body' => [ '/wp-login.php?action=postpass', [ ...$tc, '-d', 'action=login&post_password=x&log=admin&pwd=pw-admin' ] ],
+		'key in the query'              => [ '/wp-login.php?action=postpass&key=1', [ '-d', 'post_password=x' ] ],
+		'checkemail in the query'       => [ '/wp-login.php?action=postpass&checkemail=1', [ '-d', 'post_password=x' ] ],
+		'array password'                => [ '/wp-login.php?action=postpass', [ '-d', 'post_password[]=x' ] ],
+		'no password'                   => [ '/wp-login.php?action=postpass', [ '-d', 'a=b' ] ],
+	] as $n => [ $p, $a ] ) {
+		$r = $s->get( $p, $a );
+		chk( "postpass exception refuses: {$n}", 404 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	}
+
+	section( 'Mails and links' );
+	$s->wp( 'user', 'create', 'John Doe', 'john@example.com', '--user_pass=pw-john', '--role=subscriber' );
+	$s->mails();
+	$s->get( $L . '?action=lostpassword', [ '--data-urlencode', 'user_login=John Doe' ], Site::ip() );
+	$m = $s->mails()[0]['message'] ?? '';
+	preg_match( '#https?://\S+#', strstr( $m, 'key=' ) ? preg_replace( '/^.*?(http\S*key=\S*).*$/s', '$1', $m ) : '', $u );
+	chk( 'reset link is encoded and uses the slug', str_contains( $m, 'John%20Doe' ) && str_contains( $u[0] ?? '', SLUG ), $m );
+	$j = jar();
+	$p = substr( $u[0] ?? '/', strlen( $s->host ) );
+	$s->get( $p, [ '-c', $j ] );
+	chk( 'reset link opens the form for a new password', str_contains( $s->get( $L . '?action=rp', [ '-b', $j ] )['body'], 'resetpassform' ) );
+	chk( 'encoded redirect_to stays intact', str_ends_with( $s->eval( "echo site_url( 'wp-login.php?redirect_to=' . rawurlencode( 'http://h/e.php?s=a%26b&x=1' ) );" ), '?redirect_to=http%3A%2F%2Fh%2Fe.php%3Fs%3Da%2526b%26x%3D1' ) );
+	$s->mails();
+	$s->eval( "wp_send_user_request( wp_create_user_request( 'kunde@extern.example', 'export_personal_data' ) );" );
+	$m = $s->mails()[0]['message'] ?? '';
+	preg_match( '#http\S*confirmaction\S*#', $m, $u );
+	chk( 'privacy mail does not contain the slug', '' !== $m && ! str_contains( $m, SLUG ), $m );
+	$p = substr( $u[0] ?? '/', strlen( $s->host ) );
+	$r = $s->get( $p, [ '-d', 'action=login' ] );
+	chk( 'a valid confirmation link does not open the login form', ! form( $r ) && ! leaks( $r ), brief( $r ) );
+	$r = $s->get( $p );
+	chk( 'and confirms the request', 200 === $r['status'] && str_contains( $r['body'], 'Thanks for confirming' ) && ! leaks( $r ), brief( $r ) );
+
+	section( 'Recovery mode' );
+	$s->mails();
+	$s->exec( 'mkdir -p wp-content/plugins/crash && echo "<?php /* Plugin Name: Crash */ add_action( \"admin_init\", function () { if ( ! wp_doing_ajax() ) { does_not_exist(); } } );" > wp-content/plugins/crash/crash.php' );
+	$s->wp( 'option', 'update', 'active_plugins', '["crash/crash.php","jpkcom-hide-login/jpkcom-hide-login.php"]', '--format=json' );
+	$j = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+	$s->get( '/wp-admin/', [ '-b', $j ] );
+	$m = $s->mails()[0]['message'] ?? '';
+	preg_match( '#http\S*enter_recovery_mode\S*#', $m, $u );
+	$j2 = jar();
+	$r  = $s->get( substr( $u[0] ?? '/', strlen( $s->host ) ), [ '-c', $j2 ] );
+	chk( 'the mail link starts recovery mode', 302 === $r['status'] && str_contains( $r['head'], 'wordpress_rec_' ), ( $u[0] ?? 'no link' ) . ' ' . brief( $r ) );
+	$r = $s->get( '/wp-login.php?action=entered_recovery_mode', [ '-b', $j2 ] );
+	chk( 'and leads on to the masked page', 302 === $r['status'] && str_contains( $r['location'], SLUG ), brief( $r ) );
+	$s->wp( 'option', 'update', 'active_plugins', '["jpkcom-hide-login/jpkcom-hide-login.php"]', '--format=json' );
+	$s->exec( ': > wp-content/debug.log' ); // Holds the crash caused above.
+
+	section( 'Brute-force protection' );
+	$ip    = Site::ip();
+	$hints = [];
+	for ( $i = 0; $i < 5; $i++ ) {
+		$hints[] = errors( $s->login( $L, 'admin', 'wrong', $ip ) );
+		if ( 1 === $i ) {
+			$open = $s->get( $L, [], $ip );
+		}
+	}
+	chk( 'merely opening the form after a failure shows no error', form( $open ) && '' === errors( $open ), errors( $open ) );
+	foreach ( [ 4, 3, 2 ] as $i => $n ) {
+		chk( "failure " . ( $i + 1 ) . " says {$n} remaining", str_contains( $hints[ $i ], "{$n} login attempts remaining" ), $hints[ $i ] );
+	}
+	chk( 'failure 4 says 1 remaining', str_contains( $hints[3], '1 login attempt remaining' ), $hints[3] );
+	chk( 'failure 5 says blocked for 10 minutes', str_contains( $hints[4], 'try again in 10 minutes' ), $hints[4] );
+	$r = $s->login( $L, 'admin', 'pw-admin', $ip );
+	chk( 'the correct password is refused while blocked', 200 === $r['status'] && str_contains( errors( $r ), 'Too many failed login attempts' ), brief( $r ) );
+	chk( 'another address can log in', 302 === $s->login( $L, 'admin', 'pw-admin', Site::ip() )['status'] );
+	chk( 'the form tells a blocked address how long to wait', str_contains( errors( $s->get( $L, [], $ip ) ), 'try again in' ) );
+	chk( 'unblocking one address works', 0 === $s->wp_status( 'jpkcom-hide-login', 'blocked', 'remove', $ip ) && 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
+	$ip = Site::ip();
+	for ( $round = 0; $round < 2; $round++ ) {
+		for ( $i = 0; $i < 4; $i++ ) {
+			$s->login( $L, 'admin', 'wrong', $ip );
+		}
+		$s->login( $L, 'John Doe', 'pw-john', $ip );
+	}
+	chk( 'a login with an own account does not reset failures of another', str_contains( $s->wp( 'jpkcom-hide-login', 'blocked', 'list' ), $ip ) );
+	for ( $i = 1; $i <= 6; $i++ ) {
+		$s->login( $L, 'admin', 'wrong', "2001:db8:1:1::{$i}" );
+	}
+	chk( 'IPv6 addresses of one /64 share a counter', str_contains( $s->wp( 'jpkcom-hide-login', 'blocked', 'list' ), '2001:db8:1:1::/64' ) );
+	$s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
+	chk( 'clear lifts every block', 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
+	$ip = Site::ip();
+	$x  = static fn( $pw ) => "<?xml version=\"1.0\"?><methodCall><methodName>wp.getUsersBlogs</methodName><params><param><value>admin</value></param><param><value>{$pw}</value></param></params></methodCall>";
+	for ( $i = 0; $i < 5; $i++ ) {
+		$s->get( '/xmlrpc.php', [ '-d', $x( 'wrong' ) ], $ip );
+	}
+	chk( 'XML-RPC failures count as well', ! str_contains( $s->get( '/xmlrpc.php', [ '-d', $x( 'pw-admin' ) ], $ip )['body'], 'isAdmin' ) );
+	$body = jar();
+	file_put_contents( $body, $x( 'wrong' ) );
+	$burst = [];
+	for ( $n = 0; $n < 4; $n++ ) {
+		$burst[] = $ip = Site::ip();
+		sh( [ 'bash', '-c', "seq 30 | xargs -P 30 -I{} curl -s -o /dev/null --resolve {$s->name}.lab.test:18099:127.0.0.1 -H 'X-Forwarded-For: {$ip}' -d @{$body} '{$s->host}/xmlrpc.php?{}'" ] );
+	}
+	$levels = $s->eval( "foreach ( get_transient( 'jpkcom_hide_login_block_index' ) ?: [] as \$b ) { echo \$b['ip'], '=', \$b['level'], ';'; }" );
+	chk( 'a burst of parallel guesses is one block of ten minutes', [] === array_filter( $burst, fn( $ip ) => ! str_contains( $levels, "{$ip}=1;" ) ), $levels );
+	$s->wp( 'option', 'update', 'jpkcom_hide_login_xmlrpc_app_passwords_only', '1' );
+	chk( 'XML-RPC can be limited to application passwords', ! str_contains( $s->get( '/xmlrpc.php', [ '-d', $x( 'pw-admin' ) ], Site::ip() )['body'], 'isAdmin' ) );
+	$s->mails();
+	$ip = Site::ip();
+	for ( $i = 0; $i < 8; $i++ ) {
+		$r = $s->get( $L . '?action=lostpassword', [ '-d', 'user_login=admin' ], $ip );
+	}
+	chk( 'password-reset mails are limited', count( $s->mails() ) <= 5 && ! str_contains( $r['location'], 'checkemail' ), brief( $r ) );
+
+	$s->get( $L . '?action=lostpassword', [ '-d', 'user_login=admin' ], Site::ip() );
+	chk( 'the owner can still reset from elsewhere', 1 === count( $s->mails() ) );
+
+	$j = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+	preg_match( '#name="action" value="jpkcom_hide_login_save_protection".*?</form>#s', $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ] )['body'], $f );
+	preg_match( '#name="jpkcom_hide_login_nonce" value="([^"]+)"#', $f[0] ?? '', $w );
+	$s->wp( 'option', 'delete', 'jpkcom_hide_login_attempt_window' );
+	$save = static fn( string $window ) => $s->get( '/wp-admin/admin-post.php', [ '-b', $j, '-d', "action=jpkcom_hide_login_save_protection&jpkcom_hide_login_nonce={$w[1]}&max_attempts=5&attempt_window={$window}&block_duration=600&blocked_response=message&escalation=1&limit_reset_mails=1&notify=1" ] );
+	$save( '900' );
+	chk( 'the settings form does not store a window nobody has changed', '1' === $s->wp( 'option', 'get', 'jpkcom_hide_login_notify' ) && str_contains( $s->wp( 'option', 'get', 'jpkcom_hide_login_attempt_window' ), 'Error' ) );
+	$save( '800' );
+	$save( '900' );
+	chk( 'but one that has been changed before', '900' === $s->wp( 'option', 'get', 'jpkcom_hide_login_attempt_window' ) );
+
+	section( 'Slug validation and self-test' );
+	$s->wp( 'post', 'create', '--post_type=page', '--post_title=Kontakt', '--post_name=kontakt', '--post_status=publish' );
+	foreach ( [ 'wp-content', 'wp-includes', 'wp-json', 'feed', 'author', 'page', 'login', 'kontakt', '???', 'xmlrpc.php', '2026' ] as $bad ) {
+		chk( "set-slug refuses {$bad}", 0 !== $s->wp_status( 'jpkcom-hide-login', 'set-slug', $bad ) );
+	}
+	$s->wp( 'jpkcom-hide-login', 'set-slug', 'zugang-für-kunden' );
+	$new = $s->eval( 'echo wp_login_url();' );
+	chk( 'an umlaut slug is transliterated and works', form( $s->get( substr( $new, strlen( $s->host ) ) ) ) && ! str_contains( $new, '%' ), $new );
+	$s->wp( 'option', 'update', 'jpkcom_hide_login_slug', 'm%c3%bcller' );
+	chk( 'an umlaut slug stored by 1.2.x works again', form( $s->get( '/m%C3%BCller/' ) ) );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	$id = $s->wp( 'post', 'create', '--post_type=page', '--post_title=' . SLUG, '--post_status=publish', '--porcelain' );
+	chk( 'a later page cannot take the slug', SLUG . '-2' === $s->wp( 'post', 'get', $id, '--field=post_name' ) );
+	$s->wp( 'post', 'delete', $id, '--force' ); // Its title would look like a leak in every menu.
+	chk( 'self-test confirms the login URL', str_contains( $s->wp( 'jpkcom-hide-login', 'check' ), 'Login URL answers' ), $s->wp( 'jpkcom-hide-login', 'check' ) );
+
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'check finds no leak on a healthy site', str_contains( $out, 'Success: None' ), $out );
+	$s->mu( 'leak.php', "add_action( 'wp_footer', function () { echo '<script>var x=' . json_encode( [ 'u' => wp_login_url() ] ) . ';</script>'; } );" );
+	chk( 'check finds a login URL in JSON', 1 === $s->wp_status( 'jpkcom-hide-login', 'check' ) );
+	$s->mu( 'leak.php', "add_action( 'wp_footer', function () { echo '<a href=\"https://x.example/?to=' . rawurlencode( wp_login_url() ) . '\">x</a>'; } );" );
+	chk( 'check finds an encoded login URL', 1 === $s->wp_status( 'jpkcom-hide-login', 'check' ) );
+	$s->mu( 'leak.php', '' );
+
+	section( 'Language switcher' );
+	$s->exec( 'mkdir -p wp-content/languages && cat > wp-content/languages/de_DE.l10n.php <<< "<?php return [ \"language\" => \"de_DE\", \"messages\" => [ \"Username or Email Address\" => \"Benutzername oder E-Mail-Adresse\" ] ];" && touch wp-content/languages/de_DE.mo' );
+	chk( 'wp_lang changes the texts of the login page', str_contains( $s->get( $L . '?wp_lang=de_DE' )['body'], 'Benutzername oder E-Mail-Adresse' ) );
+
+	section( 'Answer for blocked requests' );
+	$s->wp( 'option', 'update', 'jpkcom_hide_login_blocked_response', 'theme' );
+	$theme = $s->get( '/gibt-es-nicht/' );
+	preg_match( '#<title>.*?</title>#s', $theme['body'], $t );
+	foreach ( [ '/wp-login.php', '/wp-admin/', '/wp-admin/customize.php' ] as $p ) {
+		$r = $s->get( $p );
+		chk( "theme 404 for {$p}", 404 === $r['status'] && str_contains( $r['body'], $t[0] ) && 1 === substr_count( $r['body'], '<html' ) && ! leaks( $r ), brief( $r ) );
+	}
+	$s->wp( 'option', 'update', 'jpkcom_hide_login_blocked_response', 'home' );
+	$r = $s->get( '/wp-login.php' );
+	chk( 'redirect to the home page', 302 === $r['status'] && $r['location'] === $s->host . '/', brief( $r ) );
+	$s->wp( 'option', 'delete', 'jpkcom_hide_login_blocked_response' );
+
+	section( 'Plain permalinks' );
+	$s->wp( 'option', 'update', 'permalink_structure', '' );
+	$s->exec( 'mv .htaccess .htaccess.off' );
+	$url = $s->eval( 'echo wp_login_url();' );
+	chk( 'the login URL switches to the query form', $url === $s->host . '/?' . SLUG, $url );
+	$r = $s->get( '/?' . SLUG );
+	preg_match( '#<form name="loginform"[^>]*action="([^"]+)"#', $r['body'], $a );
+	$p = substr( html_entity_decode( $a[1] ?? '' ), strlen( $s->host ) );
+	chk( 'and login works there', 302 === $s->login( $p ?: '/', 'admin', 'pw-admin', Site::ip() )['status'], $p );
+	$r = $s->get( '/?' . SLUG . '&action=lostpassword' );
+	chk( 'lost password works there', str_contains( $r['body'], 'lostpasswordform' ) );
+	$s->wp( 'option', 'update', 'permalink_structure', '/%postname%/' );
+	$s->wp( 'option', 'delete', 'jpkcom_hide_login_selftest' );
+	preg_match( '#<form name="loginform"[^>]*action="([^"]+)"#', $s->get( '/?' . SLUG )['body'], $a );
+	chk( 'the form of /?slug posts to /?slug even before the self-test', $s->host . '/?' . SLUG === ( $a[1] ?? '' ), $a[1] ?? 'no form' );
+	chk( 'missing rewrite rules are detected and bridged', str_contains( $s->wp( 'jpkcom-hide-login', 'check' ), '/?' . SLUG ), $s->wp( 'jpkcom-hide-login', 'check' ) );
+	chk( 'wp_login_url() then uses the working form', $s->host . '/?' . SLUG === $s->eval( 'echo wp_login_url();' ) );
+	$s->mu( 'timeout.php', "add_filter( 'pre_http_request', fn() => new WP_Error( 'http_request_failed', 'cURL error 28' ) );" );
+	$s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'a self-test without an answer does not undo that', $s->host . '/?' . SLUG === $s->eval( 'echo wp_login_url();' ) );
+	$s->mu( 'timeout.php', '' );
+	$s->exec( 'mv .htaccess.off .htaccess' );
+	$s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'and returns to the pretty URL once it works', $s->host . $L === $s->eval( 'echo wp_login_url();' ) );
+
+	section( 'wp-config.php switches' );
+	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_SLUG', 'notzugang' );
+	chk( 'JPKCOM_HIDE_LOGIN_SLUG wins over the stored slug', form( $s->get( '/notzugang/' ) ) && ! form( $s->get( $L ) ) );
+	$s->wp( 'config', 'delete', 'JPKCOM_HIDE_LOGIN_SLUG' );
+	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_DISABLE', 'true', '--raw' );
+	$r = $s->get( '/wp-login.php' );
+	chk( 'JPKCOM_HIDE_LOGIN_DISABLE opens wp-login.php', form( $r ) && ! leaks( $r ), brief( $r ) );
+	chk( 'and status then names the address that works', str_contains( $s->wp( 'jpkcom-hide-login', 'status' ), $s->host . '/wp-login.php' ) );
+	$s->wp( 'config', 'delete', 'JPKCOM_HIDE_LOGIN_DISABLE' );
+
+	section( 'Uninstall' );
+	check_debug_log( $s );
+	$s->wp( 'option', 'update', 'jpkcom_hide_login_delete_data', '1' );
+	$s->wp( 'plugin', 'uninstall', 'jpkcom-hide-login', '--deactivate' );
+	chk( 'uninstall removes the data when asked to', '0' === $s->wp( 'db', 'query', "SELECT COUNT(*) FROM wp_options WHERE option_name LIKE '%jpkcom\\_hide\\_login%'", '--skip-column-names' ), $s->wp( 'option', 'list', '--search=*jpkcom_hide_login*', '--field=option_name' ) );
+}
+
+function test_subdir(): void {
+	section( 'WordPress in a subdirectory' );
+	$s = new Site( 'itsubdir', 'subdir' );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	chk( 'the slug serves the login form', form( $s->get( '/blog/' . SLUG . '/' ) ) );
+	chk( 'login works', 302 === $s->login( '/blog/' . SLUG . '/', 'admin', 'pw-admin', Site::ip() )['status'] );
+	check_probes( $s, '/blog' );
+	check_debug_log( $s );
+}
+
+function test_coredir(): void {
+	section( 'Core in its own directory' );
+	$s = new Site( 'itcoredir', 'coredir' );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	chk( 'the slug serves the login form', form( $s->get( '/' . SLUG . '/' ) ) );
+	$j = jar();
+	chk( 'login works', 302 === $s->login( '/' . SLUG . '/', 'admin', 'pw-admin', Site::ip(), $j )['status'] );
+	chk( 'dashboard opens', 200 === $s->get( '/wp/wp-admin/', [ '-b', $j ] )['status'] );
+	check_probes( $s, '/wp' );
+	check_probes( $s );
+	check_debug_log( $s );
+}
+
+function test_ms(): void {
+	section( 'Subdirectory multisite' );
+	$s = new Site( 'itms', 'ms' );
+	$s->mu( 'mails.php', MAIL_TRAP );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG, '--network' );
+	$L = '/' . SLUG . '/';
+	chk( 'main site serves the form', form( $s->get( $L ) ) );
+	chk( 'subsite serves the form', form( $s->get( '/site2' . $L ) ) );
+	$j = jar();
+	$r = $s->login( '/site2' . $L, 'admin', 'pw-admin', Site::ip(), $j );
+	chk( 'login on the subsite works', 302 === $r['status'] && str_contains( $r['location'], '/site2/wp-admin/' ), brief( $r ) );
+	chk( 'network admin opens', 200 === $s->get( '/wp-admin/network/', [ '-b', $j ] )['status'] );
+	chk( 'network settings page renders', str_contains( $s->get( '/wp-admin/network/settings.php?page=jpkcom-hide-login-network', [ '-b', $j ] )['body'], 'jpkcom_hide_login_network_slug' ) );
+	check_probes( $s );
+	check_probes( $s, '/site2' );
+
+	foreach ( [ '', '2_' ] as $t ) {
+		$s->wp( 'db', 'query', "UPDATE wp_{$t}options SET option_value = '60000' WHERE option_name = 'db_version'" );
+	}
+	$s->get( '/wp-admin/network/upgrade.php?action=upgrade', [ '-b', $j ] );
+	$v = $s->wp( 'db', 'query', "SELECT option_value FROM wp_options WHERE option_name = 'db_version' UNION ALL SELECT option_value FROM wp_2_options WHERE option_name = 'db_version'", '--skip-column-names' );
+	chk( '"Upgrade Network" reaches every site', ! str_contains( $v, '60000' ), $v );
+	chk( 'but visitors still cannot open the network upgrade page', 404 === $s->get( '/wp-admin/network/upgrade.php' )['status'] );
+	chk( 'the main site cannot take the path of another site', 0 !== $s->wp_status( 'jpkcom-hide-login', 'set-slug', 'site2' ) );
+
+	section( 'Network-wide protection' );
+	$ip = Site::ip();
+	for ( $i = 0; $i < 5; $i++ ) {
+		$s->login( $L, 'admin', 'wrong', $ip );
+	}
+	chk( 'a block on one site applies to the others', 200 === $s->login( '/site2' . $L, 'admin', 'pw-admin', $ip )['status'] );
+	$s->wp( 'user', 'create', 'subadm', 'subadm@example.com', '--user_pass=pw-subadm', '--role=administrator', "--url={$s->host}/site2" );
+	$j3 = jar();
+	$s->login( '/site2' . $L, 'subadm', 'pw-subadm', Site::ip(), $j3 );
+	$page = $s->get( '/site2/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j3 ] );
+	chk( 'a subsite admin sees no whitelist form', 200 === $page['status'] && ! str_contains( $page['body'], 'whitelist_ip' ) );
+	$s->get( '/site2/wp-admin/admin-post.php', [ '-b', $j3, '-d', 'action=jpkcom_hide_login_add_whitelist&whitelist_ip=8.8.8.8' ] );
+	chk( 'and cannot add an entry', ! str_contains( $s->wp( 'jpkcom-hide-login', 'whitelist', 'list' ), '8.8.8.8' ) );
+
+	section( 'Signup' );
+	$s->wp( 'network', 'meta', 'update', '1', 'registration', 'user' );
+	$g = $s->get( $L . '?action=signup' );
+	chk( 'signup page is one HTML document', 200 === $g['status'] && 1 === substr_count( $g['body'], '<html' ), brief( $g ) );
+	preg_match( '#<form id="setupform"[^>]*action="([^"]+)"#', $g['body'], $a );
+	preg_match_all( '#<input[^>]*type=[\'"]hidden[\'"][^>]*>#', strstr( $g['body'], 'setupform' ) ?: '', $h );
+	$d = [ 'user_name' => 'neuling', 'user_email' => 'neuling@example.com', 'signup_for' => 'user' ];
+	foreach ( $h[0] as $i ) {
+		if ( preg_match( '#name=[\'"]([^\'"]+)#', $i, $n ) && preg_match( '#value=[\'"]([^\'"]*)#', $i, $v ) ) {
+			$d[ $n[1] ] = $v[1];
+		}
+	}
+	$p = substr( html_entity_decode( $a[1] ?? '' ), strlen( $s->host ) ) ?: '/';
+	$n = static fn() => (int) $s->wp( 'db', 'query', "SELECT COUNT(*) FROM wp_signups WHERE user_login LIKE 'neuling%'", '--skip-column-names' );
+	$s->get( $p, [ '-d', http_build_query( $d ) ] );
+	chk( 'signup can be submitted', 1 === $n(), $p );
+	unset( $d['_signup_form'] );
+	$s->get( $p, [ '-d', http_build_query( [ 'user_name' => 'neulingb', 'user_email' => 'b@example.com' ] + $d ) ] );
+	chk( 'but not without its nonce', 1 === $n() );
+
+	section( 'Sites with their own slug' );
+	$s->wp( 'site', 'option', 'delete', 'jpkcom_hide_login_network_slug' );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', 'seitezwei', "--url={$s->host}/site2" );
+	$g = $s->get( '/site2/seitezwei/?action=lostpassword' );
+	preg_match( '#id="lostpasswordform"[^>]*action="([^"]+)"#', $g['body'], $a );
+	$s->mails();
+	$p = substr( html_entity_decode( $a[1] ?? '' ), strlen( $s->host ) ) ?: '/';
+	$r = $s->get( $p, [ '-d', 'user_login=subadm' ], Site::ip() );
+	$m = $s->mails()[0]['message'] ?? '';
+	preg_match( '#http\S*key=\S*#', $m, $u );
+	chk( 'lost password works on a site with its own slug', 302 === $r['status'] && 302 === $s->get( substr( $u[0] ?? '/', strlen( $s->host ) ) )['status'], $p . ' ' . $m );
+	$s->mails();
+	$s->eval( "wpmu_welcome_notification( 2, 1, 'x', 'Site2' );" );
+	$m = $s->mails()[0]['message'] ?? '';
+	chk( 'the welcome mail names the masked URL', str_contains( $m, '/site2/seitezwei/' ) && ! str_contains( $m, 'wp-login.php' ), $m );
+	chk( 'wp_login_url() follows switch_to_blog()', $s->host . '/site2/seitezwei/' === $s->eval( 'switch_to_blog( 2 ); echo wp_login_url();' ) );
+	check_debug_log( $s );
+}
+
+foreach ( array_slice( $argv, 1 ) ?: [ 'single', 'subdir', 'coredir', 'ms' ] as $layout ) {
+	( 'test_' . $layout )();
+}
+
+printf( "\n  %d passed, %d failed\n", $GLOBALS['ok'], count( $GLOBALS['bad'] ) );
+foreach ( $GLOBALS['bad'] as $b ) {
+	echo "    - {$b}\n";
+}
+exit( $GLOBALS['bad'] ? 1 : 0 );

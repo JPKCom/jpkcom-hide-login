@@ -25,10 +25,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  * ## AVAILABLE COMMANDS
  *
  * * status       - Display plugin status and configuration
+ * * check        - Test the login URL and look for places that disclose it
  * * get-slug     - Get current login slug
  * * set-slug     - Set login slug
  * * whitelist    - Manage IP whitelist (list, add, remove)
- * * blocked      - Manage blocked IPs (list, clear)
+ * * blocked      - Manage blocked IPs (list, remove, clear)
  * * protection   - Configure brute force protection settings
  * * cleanup      - Clean up expired login attempt data
  *
@@ -65,57 +66,158 @@ class JPKCom_Hide_Login_WP_CLI {
 	private JPKCom_Hide_Login_Login_Protection $login_protection;
 
 	/**
+	 * Health instance.
+	 *
+	 * @var JPKCom_Hide_Login_Health
+	 */
+	private JPKCom_Hide_Login_Health $health;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param JPKCom_Hide_Login_IP_Manager       $ip_manager       IP Manager instance.
 	 * @param JPKCom_Hide_Login_Login_Protection $login_protection Login Protection instance.
+	 * @param JPKCom_Hide_Login_Health           $health           Health instance.
 	 */
 	public function __construct(
 		JPKCom_Hide_Login_IP_Manager $ip_manager,
-		JPKCom_Hide_Login_Login_Protection $login_protection
+		JPKCom_Hide_Login_Login_Protection $login_protection,
+		JPKCom_Hide_Login_Health $health
 	) {
 		$this->ip_manager       = $ip_manager;
 		$this->login_protection = $login_protection;
+		$this->health           = $health;
 	}
 
 	/**
 	 * Display plugin status and configuration.
 	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: text
+	 * options:
+	 *   - text
+	 *   - json
+	 * ---
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp jpkcom-hide-login status
+	 *     wp jpkcom-hide-login status --format=json
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array<int, string>    $args       Command arguments.
+	 * @param array<string, string> $assoc_args Command options.
 	 */
-	public function status(): void {
-		$slug           = get_option( 'jpkcom_hide_login_slug', JPKCOM_HIDE_LOGIN_DEFAULT_SLUG );
-		$login_url      = home_url( '/' . $slug . '/' );
-		$max_attempts   = (int) get_option( 'jpkcom_hide_login_max_attempts', 5 );
-		$attempt_window = (int) get_option( 'jpkcom_hide_login_attempt_window', 60 );
-		$block_duration = (int) get_option( 'jpkcom_hide_login_block_duration', 600 );
-		$whitelist      = $this->ip_manager->get_whitelist();
-		$blocked_ips    = $this->ip_manager->get_blocked_ips();
+	public function status( array $args = [], array $assoc_args = [] ): void {
+		[ $slug, $source ] = JPKCom_Hide_Login_Slug::resolve();
+
+		$data = [
+			'slug'            => $slug,
+			'slug_source'     => $source,
+			'login_url'       => JPKCom_Hide_Login_Slug::login_url(),
+			'mask_active'     => ! JPKCom_Hide_Login_Health::is_mask_disabled(),
+			'self_test'       => JPKCom_Hide_Login_Health::self_test_result(),
+			'settings'        => array_combine( array_keys( JPKCom_Hide_Login_Settings::DEFAULTS ), array_map( [ JPKCom_Hide_Login_Settings::class, 'get' ], array_keys( JPKCom_Hide_Login_Settings::DEFAULTS ) ) ),
+			'trusted_proxies' => $this->ip_manager->get_trusted_proxies(),
+			'client_header'   => $this->ip_manager->get_client_ip_header(),
+			'whitelisted'     => count( $this->ip_manager->get_whitelist() ),
+			'blocked'         => count( $this->ip_manager->get_blocked_ips() ),
+			'problems'        => $this->health->get_problems(),
+		];
+
+		if ( 'json' === ( $assoc_args['format'] ?? '' ) ) {
+			\WP_CLI::line( (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+			return;
+		}
 
 		\WP_CLI::line( '' );
 		\WP_CLI::line( \WP_CLI::colorize( '%G=== JPKCom Hide Login Status ===%n' ) );
 		\WP_CLI::line( '' );
 		\WP_CLI::line( \WP_CLI::colorize( '%YLogin Configuration:%n' ) );
-		\WP_CLI::line( '  Current Slug: ' . $slug );
-		\WP_CLI::line( '  Login URL: ' . $login_url );
+		\WP_CLI::line( '  Current Slug: ' . $slug . ' (' . $source . ')' );
+		\WP_CLI::line( '  Login URL: ' . $data['login_url'] );
 		\WP_CLI::line( '' );
 		\WP_CLI::line( \WP_CLI::colorize( '%YBrute Force Protection:%n' ) );
-		\WP_CLI::line( '  Max Attempts: ' . $max_attempts );
-		\WP_CLI::line( '  Attempt Window: ' . $attempt_window . ' seconds' );
-		\WP_CLI::line( '  Block Duration: ' . $block_duration . ' seconds (' . (int) ceil( $block_duration / 60 ) . ' minutes)' );
+		\WP_CLI::line( '  Max Attempts: ' . $data['settings']['max_attempts'] );
+		\WP_CLI::line( '  Attempt Window: ' . $data['settings']['attempt_window'] . ' seconds' );
+		\WP_CLI::line( '  Block Duration: ' . $data['settings']['block_duration'] . ' seconds (' . (int) ceil( $data['settings']['block_duration'] / 60 ) . ' minutes)' );
 		\WP_CLI::line( '' );
 		\WP_CLI::line( \WP_CLI::colorize( '%YIP Management:%n' ) );
-		\WP_CLI::line( '  Whitelisted IPs: ' . count( $whitelist ) );
-		\WP_CLI::line( '  Blocked IPs: ' . count( $blocked_ips ) );
+		\WP_CLI::line( '  Whitelisted IPs: ' . $data['whitelisted'] );
+		\WP_CLI::line( '  Blocked IPs: ' . $data['blocked'] );
+		\WP_CLI::line( '  Trusted Proxies: ' . ( [] === $data['trusted_proxies'] ? 'none' : implode( ', ', $data['trusted_proxies'] ) . ' (' . $data['client_header'] . ')' ) );
 		\WP_CLI::line( '' );
+
+		foreach ( $data['problems'] as $problem ) {
+			\WP_CLI::warning( $problem['text'] );
+		}
+	}
+
+	/**
+	 * Test the login URL and look for places that disclose it.
+	 *
+	 * Requests the login URL and a number of addresses that anybody can try, from
+	 * the server itself, and searches the answers for the slug. Ends with exit
+	 * status 1 if the slug was found.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp jpkcom-hide-login check
+	 *
+	 * @when after_wp_load
+	 */
+	public function check(): void {
+		if ( JPKCom_Hide_Login_Health::is_mask_disabled() ) {
+			\WP_CLI::error( 'The masking is switched off by JPKCOM_HIDE_LOGIN_DISABLE.' );
+			return;
+		}
+
+		$result = JPKCom_Hide_Login_Health::run_self_test();
+		$url    = JPKCom_Hide_Login_Slug::login_url();
+
+		match ( $result ) {
+			'ok'     => \WP_CLI::log( 'Login URL answers: ' . $url ),
+			'failed' => \WP_CLI::warning( 'The web server does not pass the short login URL on to WordPress (rewrite rules?). Login links now use: ' . $url ),
+			default  => \WP_CLI::warning( 'The server could not request the login URL itself. Please check it in a browser: ' . $url ),
+		};
+
+		$rows  = JPKCom_Hide_Login_Health::check_leaks();
+		$leaks = array_filter( $rows, static fn( array $row ): bool => $row['leak'] );
+
+		\WP_CLI\Utils\format_items(
+			'table',
+			array_map( static fn( array $row ): array => [ 'leak' => $row['leak'] ? 'YES' : 'no' ] + $row, $rows ),
+			[ 'url', 'status', 'leak' ]
+		);
+
+		if ( [] !== $leaks ) {
+			\WP_CLI::error( count( $leaks ) . ' address(es) disclose the login URL. A login link in the theme or a widget is the usual reason.' );
+			return;
+		}
+
+		if ( [] === array_filter( $rows, static fn( array $row ): bool => is_int( $row['status'] ) ) ) {
+			\WP_CLI::error( 'The server could not request any address of the site.' );
+			return;
+		}
+
+		\WP_CLI::success( 'None of the addresses discloses the login URL.' );
 	}
 
 	/**
 	 * Get the current login slug.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--porcelain]
+	 * : Print only the slug.
+	 *
+	 * [--network]
+	 * : Get the network-wide slug.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -123,10 +225,29 @@ class JPKCom_Hide_Login_WP_CLI {
 	 *
 	 * @subcommand get-slug
 	 * @when after_wp_load
+	 *
+	 * @param array<int, string>    $args       Command arguments.
+	 * @param array<string, string> $assoc_args Command options.
 	 */
-	public function get_slug(): void {
-		$slug = get_option( 'jpkcom_hide_login_slug', JPKCOM_HIDE_LOGIN_DEFAULT_SLUG );
-		\WP_CLI::success( 'Current login slug: ' . $slug );
+	public function get_slug( array $args = [], array $assoc_args = [] ): void {
+		[ $slug, $source ] = JPKCom_Hide_Login_Slug::resolve();
+
+		if ( isset( $assoc_args['network'] ) ) {
+			$slug   = is_multisite() ? (string) get_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, '' ) : '';
+			$source = 'network';
+
+			if ( '' === $slug ) {
+				\WP_CLI::error( 'No network-wide slug is set.' );
+				return;
+			}
+		}
+
+		if ( isset( $assoc_args['porcelain'] ) ) {
+			\WP_CLI::line( $slug );
+			return;
+		}
+
+		\WP_CLI::success( 'Current login slug: ' . $slug . ( 'site' === $source ? '' : ' (' . $source . ')' ) );
 	}
 
 	/**
@@ -137,6 +258,9 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * <slug>
 	 * : The new login slug.
 	 *
+	 * [--network]
+	 * : Set the slug for the whole network.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp jpkcom-hide-login set-slug my-secure-login
@@ -144,38 +268,37 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @subcommand set-slug
 	 * @when after_wp_load
 	 *
-	 * @param array<int, string> $args Command arguments.
+	 * @param array<int, string>    $args       Command arguments.
+	 * @param array<string, string> $assoc_args Command options.
 	 */
-	public function set_slug( array $args ): void {
-		if ( ! isset( $args[0] ) || empty( $args[0] ) ) {
-			\WP_CLI::error( 'Please provide a slug.' );
+	public function set_slug( array $args, array $assoc_args = [] ): void {
+		$network = isset( $assoc_args['network'] );
+
+		if ( $network && ! is_multisite() ) {
+			\WP_CLI::error( 'This is not a multisite installation.' );
 			return;
 		}
 
-		$slug = sanitize_title_with_dashes( $args[0] );
+		$slug = JPKCom_Hide_Login_Slug::validate( (string) ( $args[0] ?? '' ), $network );
 
-		// Check for forbidden slugs.
-		$forbidden = [
-			'login',
-			'wp-admin',
-			'admin',
-			'dashboard',
-			'wp-login',
-			'wp-login.php',
-			'wp-login-php',
-			'wp-signup',
-			'wp-signup.php',
-		];
-
-		if ( in_array( $slug, $forbidden, true ) ) {
-			\WP_CLI::error( 'The slug you have provided cannot be used. Please try a different one.' );
+		if ( is_wp_error( $slug ) ) {
+			\WP_CLI::error( $slug->get_error_message() );
 			return;
 		}
 
-		update_option( 'jpkcom_hide_login_slug', $slug );
-		$login_url = home_url( '/' . $slug . '/' );
+		$network ? update_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, $slug ) : update_option( JPKCOM_HIDE_LOGIN_OPTION, $slug );
+
 		\WP_CLI::success( 'Login slug updated to: ' . $slug );
-		\WP_CLI::line( 'New login URL: ' . $login_url );
+
+		[ $current, $source ] = JPKCom_Hide_Login_Slug::resolve();
+
+		if ( $current !== $slug ) {
+			\WP_CLI::warning( 'The slug has no effect as long as another one takes priority: ' . $current . ' (' . $source . ')' );
+		} elseif ( ! JPKCom_Hide_Login_Health::is_mask_disabled() ) {
+			JPKCom_Hide_Login_Health::run_self_test();
+		}
+
+		\WP_CLI::line( 'Login URL: ' . JPKCom_Hide_Login_Slug::login_url() );
 	}
 
 	/**
@@ -189,44 +312,50 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * [<ip>]
 	 * : IP address or CIDR range (required for add/remove)
 	 *
+	 * [--note=<note>]
+	 * : Reminder what the entry is for (add).
+	 *
+	 * [--format=<format>]
+	 * : Output format of list.
+	 * ---
+	 * default: text
+	 * options:
+	 *   - text
+	 *   - json
+	 * ---
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp jpkcom-hide-login whitelist list
-	 *     wp jpkcom-hide-login whitelist add 192.168.1.100
+	 *     wp jpkcom-hide-login whitelist add 192.168.1.100 --note="Office"
 	 *     wp jpkcom-hide-login whitelist add 192.168.1.0/24
 	 *     wp jpkcom-hide-login whitelist remove 192.168.1.100
 	 *
 	 * @when after_wp_load
 	 *
-	 * @param array<int, string> $args Command arguments.
+	 * @param array<int, string>    $args       Command arguments.
+	 * @param array<string, string> $assoc_args Command options.
 	 */
-	public function whitelist( array $args ): void {
-		if ( ! isset( $args[0] ) ) {
-			\WP_CLI::error( 'Please specify an action: list, add, remove' );
+	public function whitelist( array $args, array $assoc_args = [] ): void {
+		$action = $args[0] ?? '';
+		$ip     = trim( $args[1] ?? '' );
+
+		if ( in_array( $action, [ 'add', 'remove' ], true ) && '' === $ip ) {
+			\WP_CLI::error( 'Please provide an IP address or CIDR range.' );
 			return;
 		}
 
-		$action = $args[0];
-
 		switch ( $action ) {
 			case 'list':
-				$this->whitelist_list();
+				$this->whitelist_list( 'json' === ( $assoc_args['format'] ?? '' ) );
 				break;
 
 			case 'add':
-				if ( ! isset( $args[1] ) || empty( $args[1] ) ) {
-					\WP_CLI::error( 'Please provide an IP address or CIDR range.' );
-					return;
-				}
-				$this->whitelist_add( $args[1] );
+				$this->whitelist_add( $ip, (string) ( $assoc_args['note'] ?? '' ) );
 				break;
 
 			case 'remove':
-				if ( ! isset( $args[1] ) || empty( $args[1] ) ) {
-					\WP_CLI::error( 'Please provide an IP address.' );
-					return;
-				}
-				$this->whitelist_remove( $args[1] );
+				$this->whitelist_remove( $ip );
 				break;
 
 			default:
@@ -237,10 +366,18 @@ class JPKCom_Hide_Login_WP_CLI {
 	/**
 	 * List whitelisted IPs.
 	 *
+	 * @param bool $json Print JSON.
+	 *
 	 * @return void
 	 */
-	private function whitelist_list(): void {
+	private function whitelist_list( bool $json ): void {
 		$whitelist = $this->ip_manager->get_whitelist();
+		$notes     = $this->ip_manager->get_whitelist_notes();
+
+		if ( $json ) {
+			\WP_CLI::line( (string) wp_json_encode( array_map( static fn( string $ip ): array => [ 'ip' => $ip, 'note' => $notes[ $ip ] ?? '' ], $whitelist ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+			return;
+		}
 
 		if ( empty( $whitelist ) ) {
 			\WP_CLI::warning( 'No IPs are currently whitelisted.' );
@@ -252,7 +389,7 @@ class JPKCom_Hide_Login_WP_CLI {
 		\WP_CLI::line( '' );
 
 		foreach ( $whitelist as $ip ) {
-			\WP_CLI::line( '  • ' . $ip );
+			\WP_CLI::line( '  • ' . $ip . ( isset( $notes[ $ip ] ) ? ' - ' . $notes[ $ip ] : '' ) );
 		}
 
 		\WP_CLI::line( '' );
@@ -262,23 +399,29 @@ class JPKCom_Hide_Login_WP_CLI {
 	/**
 	 * Add IP to whitelist.
 	 *
-	 * @param string $ip IP address or CIDR range.
+	 * @param string $ip   IP address or CIDR range.
+	 * @param string $note Note.
 	 *
 	 * @return void
 	 */
-	private function whitelist_add( string $ip ): void {
-		if ( in_array( trim( $ip ), $this->ip_manager->get_whitelist(), true ) ) {
-			\WP_CLI::success( 'IP address is already whitelisted: ' . trim( $ip ) );
+	private function whitelist_add( string $ip, string $note ): void {
+		if ( $this->ip_manager->covers_everything( $ip ) ) {
+			\WP_CLI::error( 'This range covers every address and would switch the protection off.' );
 			return;
 		}
 
-		$success = $this->ip_manager->add_to_whitelist( $ip );
+		$known = null !== $this->ip_manager->find_whitelist_entry( $ip );
 
-		if ( $success ) {
-			\WP_CLI::success( 'IP address added to whitelist: ' . $ip );
-		} else {
+		if ( ! $this->ip_manager->add_to_whitelist( $ip, $note ) ) {
 			\WP_CLI::error( 'Failed to add IP address. Please check the format.' );
+			return;
 		}
+
+		if ( $this->ip_manager->is_broad_range( $ip ) ) {
+			\WP_CLI::warning( 'This is a very large range. Is that intended?' );
+		}
+
+		\WP_CLI::success( ( $known ? 'IP address is already whitelisted: ' : 'IP address added to whitelist: ' ) . $ip );
 	}
 
 	/**
@@ -289,14 +432,12 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @return void
 	 */
 	private function whitelist_remove( string $ip ): void {
-		if ( ! in_array( trim( $ip ), $this->ip_manager->get_whitelist(), true ) ) {
-			\WP_CLI::error( 'IP address is not on the whitelist: ' . trim( $ip ) );
+		if ( null === $this->ip_manager->find_whitelist_entry( $ip ) ) {
+			\WP_CLI::error( 'IP address is not on the whitelist: ' . $ip );
 			return;
 		}
 
-		$success = $this->ip_manager->remove_from_whitelist( $ip );
-
-		if ( $success ) {
+		if ( $this->ip_manager->remove_from_whitelist( $ip ) ) {
 			\WP_CLI::success( 'IP address removed from whitelist: ' . $ip );
 		} else {
 			\WP_CLI::error( 'Failed to remove IP address.' );
@@ -309,28 +450,39 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * ## OPTIONS
 	 *
 	 * <action>
-	 * : Action to perform: list, clear
+	 * : Action to perform: list, remove, clear
+	 *
+	 * [<ip>]
+	 * : IP address, or IPv6 range as listed (required for remove)
+	 *
+	 * [--format=<format>]
+	 * : Output format of list.
+	 * ---
+	 * default: text
+	 * options:
+	 *   - text
+	 *   - json
+	 * ---
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp jpkcom-hide-login blocked list
+	 *     wp jpkcom-hide-login blocked remove 203.0.113.7
 	 *     wp jpkcom-hide-login blocked clear
 	 *
 	 * @when after_wp_load
 	 *
-	 * @param array<int, string> $args Command arguments.
+	 * @param array<int, string>    $args       Command arguments.
+	 * @param array<string, string> $assoc_args Command options.
 	 */
-	public function blocked( array $args ): void {
-		if ( ! isset( $args[0] ) ) {
-			\WP_CLI::error( 'Please specify an action: list, clear' );
-			return;
-		}
-
-		$action = $args[0];
-
-		switch ( $action ) {
+	public function blocked( array $args, array $assoc_args = [] ): void {
+		switch ( $args[0] ?? '' ) {
 			case 'list':
-				$this->blocked_list();
+				$this->blocked_list( 'json' === ( $assoc_args['format'] ?? '' ) );
+				break;
+
+			case 'remove':
+				$this->blocked_remove( trim( $args[1] ?? '' ) );
 				break;
 
 			case 'clear':
@@ -338,45 +490,59 @@ class JPKCom_Hide_Login_WP_CLI {
 				break;
 
 			default:
-				\WP_CLI::error( 'Invalid action. Use: list, clear' );
+				\WP_CLI::error( 'Invalid action. Use: list, remove, clear' );
 		}
 	}
 
 	/**
 	 * List blocked IPs.
 	 *
+	 * @param bool $json Print JSON.
+	 *
 	 * @return void
 	 */
-	private function blocked_list(): void {
+	private function blocked_list( bool $json ): void {
 		$blocked_ips = $this->ip_manager->get_blocked_ips();
+
+		if ( $json ) {
+			\WP_CLI::line( (string) wp_json_encode( array_values( $blocked_ips ), JSON_UNESCAPED_SLASHES ) );
+			return;
+		}
 
 		if ( empty( $blocked_ips ) ) {
 			\WP_CLI::warning( 'No IPs are currently blocked.' );
 			return;
 		}
 
-		\WP_CLI::line( '' );
-		\WP_CLI::line( \WP_CLI::colorize( '%G=== Blocked IPs ===%n' ) );
-		\WP_CLI::line( '' );
-
 		$items = [];
-		foreach ( $blocked_ips as $data ) {
-			$ip         = $data['ip'] ?? 'Hidden';
-			$blocked_at = isset( $data['blocked_at'] ) ? (int) $data['blocked_at'] : 0;
-			$expiry     = isset( $data['expiry'] ) ? (int) $data['expiry'] : 0;
-			$remaining  = max( 0, $expiry - time() );
 
+		foreach ( $blocked_ips as $data ) {
 			$items[] = [
-				'IP'         => $ip,
-				'Blocked At' => gmdate( 'Y-m-d H:i:s', $blocked_at ),
-				'Expires At' => gmdate( 'Y-m-d H:i:s', $expiry ),
-				'Remaining'  => human_time_diff( time(), $expiry ),
+				'IP'         => $data['ip'],
+				'Blocked At' => wp_date( 'Y-m-d H:i:s T', (int) $data['blocked_at'] ),
+				'Expires At' => wp_date( 'Y-m-d H:i:s T', (int) $data['expiry'] ),
+				'Remaining'  => human_time_diff( time(), (int) $data['expiry'] ),
 			];
 		}
 
 		\WP_CLI\Utils\format_items( 'table', $items, [ 'IP', 'Blocked At', 'Expires At', 'Remaining' ] );
-		\WP_CLI::line( '' );
 		\WP_CLI::success( 'Total: ' . count( $blocked_ips ) . ' IP(s)' );
+	}
+
+	/**
+	 * Unblock one IP.
+	 *
+	 * @param string $ip IP address or IPv6 range.
+	 *
+	 * @return void
+	 */
+	private function blocked_remove( string $ip ): void {
+		if ( '' === $this->ip_manager->get_client_key( $ip ) ) {
+			\WP_CLI::error( 'Please provide an IP address.' );
+			return;
+		}
+
+		\WP_CLI::success( ( $this->login_protection->unblock( $ip ) ? 'IP address is no longer blocked: ' : 'IP address was not blocked: ' ) . $ip );
 	}
 
 	/**
@@ -385,20 +551,14 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @return void
 	 */
 	private function blocked_clear(): void {
-		if ( [] === $this->ip_manager->get_blocked_ips() ) {
-			// Also removes an empty or expired leftover list.
-			$this->ip_manager->clear_all_blocks();
-			\WP_CLI::success( 'No IPs are currently blocked. Nothing to clear.' );
+		$count = count( $this->ip_manager->get_blocked_ips() );
+
+		if ( ! $this->ip_manager->clear_all_blocks() ) {
+			\WP_CLI::error( 'Failed to clear blocked IPs.' );
 			return;
 		}
 
-		$success = $this->ip_manager->clear_all_blocks();
-
-		if ( $success ) {
-			\WP_CLI::success( 'All blocked IPs have been cleared.' );
-		} else {
-			\WP_CLI::error( 'Failed to clear blocked IPs.' );
-		}
+		\WP_CLI::success( 0 === $count ? 'No IPs are currently blocked. Nothing to clear.' : 'All blocked IPs have been cleared.' );
 	}
 
 	/**
@@ -407,118 +567,53 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * ## OPTIONS
 	 *
 	 * <setting>
-	 * : Setting to manage: max-attempts, attempt-window, block-duration
+	 * : One of: max-attempts, attempt-window, block-duration, escalation,
+	 * limit-reset-mails, xmlrpc-app-passwords-only, notify, blocked-response,
+	 * delete-data
 	 *
 	 * [<value>]
-	 * : New value for the setting (required for set operations)
+	 * : New value. Switches take 0 or 1, blocked-response takes message, theme or
+	 * home. Without a value the current one is shown.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp jpkcom-hide-login protection max-attempts 10
-	 *     wp jpkcom-hide-login protection attempt-window 120
+	 *     wp jpkcom-hide-login protection attempt-window 1800
 	 *     wp jpkcom-hide-login protection block-duration 1800
+	 *     wp jpkcom-hide-login protection blocked-response theme
 	 *
 	 * @when after_wp_load
 	 *
 	 * @param array<int, string> $args Command arguments.
 	 */
 	public function protection( array $args ): void {
-		if ( ! isset( $args[0] ) ) {
-			\WP_CLI::error( 'Please specify a setting: max-attempts, attempt-window, block-duration' );
+		$name = $args[0] ?? '';
+		$key  = str_replace( '-', '_', $name );
+
+		if ( ! isset( JPKCom_Hide_Login_Settings::DEFAULTS[ $key ] ) ) {
+			\WP_CLI::error( 'Invalid setting. Use: ' . str_replace( '_', '-', implode( ', ', array_keys( JPKCom_Hide_Login_Settings::DEFAULTS ) ) ) );
 			return;
 		}
 
-		$setting = $args[0];
-		$value   = isset( $args[1] ) ? (int) $args[1] : null;
-
-		switch ( $setting ) {
-			case 'max-attempts':
-				$this->protection_max_attempts( $value );
-				break;
-
-			case 'attempt-window':
-				$this->protection_attempt_window( $value );
-				break;
-
-			case 'block-duration':
-				$this->protection_block_duration( $value );
-				break;
-
-			default:
-				\WP_CLI::error( 'Invalid setting. Use: max-attempts, attempt-window, block-duration' );
-		}
-	}
-
-	/**
-	 * Set maximum login attempts.
-	 *
-	 * @param int|null $value New value.
-	 *
-	 * @return void
-	 */
-	private function protection_max_attempts( ?int $value ): void {
-		if ( null === $value ) {
-			$current = (int) get_option( 'jpkcom_hide_login_max_attempts', 5 );
-			\WP_CLI::line( 'Current max attempts: ' . $current );
+		if ( ! isset( $args[1] ) ) {
+			\WP_CLI::line( 'Current ' . $name . ': ' . JPKCom_Hide_Login_Settings::get( $key ) );
 			return;
 		}
 
-		if ( $value < 1 || $value > 100 ) {
-			\WP_CLI::error( 'Value must be between 1 and 100.' );
+		$value = is_int( JPKCom_Hide_Login_Settings::DEFAULTS[ $key ] ) && ctype_digit( $args[1] ) ? (int) $args[1] : $args[1];
+
+		if ( ! JPKCom_Hide_Login_Settings::is_valid( $key, $value ) || ( is_int( JPKCom_Hide_Login_Settings::DEFAULTS[ $key ] ) && ! is_int( $value ) ) ) {
+			$range = 'blocked_response' === $key ? implode( ', ', JPKCom_Hide_Login_Settings::RESPONSES ) : implode( ' to ', JPKCom_Hide_Login_Settings::RANGES[ $key ] ?? [ 0, 1 ] );
+			\WP_CLI::error( 'Invalid value. Allowed: ' . $range );
 			return;
 		}
 
-		update_option( 'jpkcom_hide_login_max_attempts', $value );
-		$this->login_protection->set_max_attempts( $value );
-		\WP_CLI::success( 'Max attempts updated to: ' . $value );
-	}
-
-	/**
-	 * Set attempt window duration.
-	 *
-	 * @param int|null $value New value.
-	 *
-	 * @return void
-	 */
-	private function protection_attempt_window( ?int $value ): void {
-		if ( null === $value ) {
-			$current = (int) get_option( 'jpkcom_hide_login_attempt_window', 60 );
-			\WP_CLI::line( 'Current attempt window: ' . $current . ' seconds' );
+		if ( ! JPKCom_Hide_Login_Settings::write( $key, $value ) ) {
+			\WP_CLI::error( 'The setting could not be saved.' );
 			return;
 		}
 
-		if ( $value < 1 || $value > 3600 ) {
-			\WP_CLI::error( 'Value must be between 1 and 3600 seconds.' );
-			return;
-		}
-
-		update_option( 'jpkcom_hide_login_attempt_window', $value );
-		$this->login_protection->set_attempt_window( $value );
-		\WP_CLI::success( 'Attempt window updated to: ' . $value . ' seconds' );
-	}
-
-	/**
-	 * Set block duration.
-	 *
-	 * @param int|null $value New value.
-	 *
-	 * @return void
-	 */
-	private function protection_block_duration( ?int $value ): void {
-		if ( null === $value ) {
-			$current = (int) get_option( 'jpkcom_hide_login_block_duration', 600 );
-			\WP_CLI::line( 'Current block duration: ' . $current . ' seconds (' . (int) ceil( $current / 60 ) . ' minutes)' );
-			return;
-		}
-
-		if ( $value < 1 || $value > 86400 ) {
-			\WP_CLI::error( 'Value must be between 1 and 86400 seconds (24 hours).' );
-			return;
-		}
-
-		update_option( 'jpkcom_hide_login_block_duration', $value );
-		$this->login_protection->set_block_duration( $value );
-		\WP_CLI::success( 'Block duration updated to: ' . $value . ' seconds (' . (int) ceil( $value / 60 ) . ' minutes)' );
+		\WP_CLI::success( 'Updated ' . $name . ' to: ' . $value );
 	}
 
 	/**
@@ -533,14 +628,8 @@ class JPKCom_Hide_Login_WP_CLI {
 	 * @when after_wp_load
 	 */
 	public function cleanup(): void {
-		\WP_CLI::line( 'Cleaning up expired login attempt transients...' );
-
 		$count = $this->login_protection->cleanup_expired_attempts();
 
-		if ( $count > 0 ) {
-			\WP_CLI::success( sprintf( 'Cleaned up %d expired login attempt transient(s).', $count ) );
-		} else {
-			\WP_CLI::success( 'No expired login attempt transients found.' );
-		}
+		\WP_CLI::success( $count > 0 ? sprintf( 'Cleaned up %d expired login attempt transient(s).', $count ) : 'No expired login attempt transients found.' );
 	}
 }

@@ -22,95 +22,300 @@ if ( ! defined( 'ABSPATH' ) ) {
 class JPKCom_Hide_Login_IP_Manager {
 
 	/**
-	 * Transient key for blocked IPs list.
+	 * First twelve bytes of an IPv4-mapped IPv6 address (::ffff:a.b.c.d).
 	 *
 	 * @var string
 	 */
-	private const BLOCKED_IPS_KEY = 'jpkcom_hide_login_blocked_ips';
+	private const V4_MAPPED = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
 
 	/**
-	 * Option key for whitelisted IPs.
+	 * First twelve bytes of 64:ff9b::a.b.c.d, as which an IPv6-only server may
+	 * see IPv4 visitors (NAT64). They would otherwise all share one /64.
 	 *
 	 * @var string
 	 */
-	private const WHITELIST_OPTION = 'jpkcom_hide_login_ip_whitelist';
+	private const V4_TRANSLATED = "\0\x64\xff\x9b\0\0\0\0\0\0\0\0";
 
 	/**
-	 * Get the current user's IP address.
+	 * Addresses of Cloudflare, see https://www.cloudflare.com/ips/.
 	 *
-	 * Only `REMOTE_ADDR` is authoritative. Proxy headers such as
-	 * `X-Forwarded-For` or `CF-Connecting-IP` are plain request headers that any
-	 * client can set, so they are consulted *only* when the request actually
-	 * reaches us from a proxy that has been declared trustworthy.
+	 * Only to be lenient where one of them is not declared as a proxy and so
+	 * stands for many visitors. Nobody can fake the address of a connection,
+	 * unlike the header. An outdated list would cost nothing but this leniency.
 	 *
-	 * Earlier versions read those headers unconditionally and preferred them
-	 * over `REMOTE_ADDR`. A single `X-Forwarded-For: 127.0.0.1` therefore made
-	 * this method report a whitelisted address, which disabled both the
-	 * wp-login.php block and the brute-force protection, and allowed an attacker
-	 * to get somebody else's address blocked.
+	 * @var string[]
+	 */
+	private const CLOUDFLARE = [
+		'173.245.48.0/20',
+		'103.21.244.0/22',
+		'103.22.200.0/22',
+		'103.31.4.0/22',
+		'141.101.64.0/18',
+		'108.162.192.0/18',
+		'190.93.240.0/20',
+		'188.114.96.0/20',
+		'197.234.240.0/22',
+		'198.41.128.0/17',
+		'162.158.0.0/15',
+		'104.16.0.0/13',
+		'104.24.0.0/14',
+		'172.64.0.0/13',
+		'131.0.72.0/22',
+		'2400:cb00::/32',
+		'2606:4700::/32',
+		'2803:f800::/32',
+		'2405:b500::/32',
+		'2405:8100::/32',
+		'2a06:98c0::/29',
+		'2c0f:f248::/32',
+	];
+
+	/**
+	 * How many blocks the admin list remembers. The blocks themselves are
+	 * independent of the list and not limited.
 	 *
-	 * Trusted proxies are opt-in via the `JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES`
-	 * constant or the `jpkcom_hide_login_trusted_proxies` filter; with no
-	 * configuration nothing but `REMOTE_ADDR` is believed.
+	 * @var int
+	 */
+	private const INDEX_LIMIT = 1000;
+
+	/**
+	 * Get the current visitor's IP address.
+	 *
+	 * Only `REMOTE_ADDR` is authoritative. Forwarding headers are plain request
+	 * headers that any client can set, so one is consulted *only* when the
+	 * request actually reaches us from a declared trusted proxy - and then exactly
+	 * the one header that proxy is known to write (see get_client_ip_header()).
+	 *
+	 * Up to 1.2.4 the headers were read unconditionally. Up to 1.2.14 a trusted
+	 * proxy made several headers believable, CF-Connecting-IP first; a proxy that
+	 * is not Cloudflare passes that header on from the client unchanged, so
+	 * `CF-Connecting-IP: 127.0.0.1` switched the protection off.
 	 *
 	 * @since 1.2.5 Proxy headers require a trusted proxy.
+	 * @since 1.3.0 Exactly one header is believed; addresses are normalised.
 	 *
 	 * @return string IP address or 'unknown' if not available.
 	 */
 	public function get_current_ip(): string {
-		$remote = isset( $_SERVER['REMOTE_ADDR'] )
-			? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) )
-			: '';
+		$remote = $this->get_remote_address();
 
-		if ( false === filter_var( $remote, FILTER_VALIDATE_IP ) ) {
+		if ( ! $this->is_from_trusted_proxy() ) {
+			return '' !== $remote ? $remote : 'unknown';
+		}
+
+		$header = $this->get_client_ip_header();
+		$value  = $this->get_header( $header );
+
+		// The proxy names the visitor, but in a header nobody has declared. Its own
+		// address stands for all visitors then, so nobody may be blocked for it.
+		// The settings page says what to do. Without any such header somebody from
+		// the trusted range talks to us directly. Where the owner has named the
+		// header, only somebody who avoids the usual way in can lack it.
+		if ( '' === $value && 0 === strcasecmp( 'X-Forwarded-For', $header ) && [] !== $this->get_forwarding_headers() ) {
 			return 'unknown';
 		}
 
+		// The chain is client, proxy1, proxy2 ... - only the entries appended by
+		// our own trusted proxies can be believed. Walk from the right and stop at
+		// the first address that is not itself a trusted proxy; the left-hand
+		// entries are attacker-supplied.
+		foreach ( array_reverse( explode( ',', $value ) ) as $candidate ) {
+			$candidate = $this->normalize_ip( $candidate );
+
+			if ( '' === $candidate ) {
+				break;
+			}
+
+			if ( ! $this->is_ip_in_list( $candidate, $this->get_trusted_proxies() ) ) {
+				return $candidate;
+			}
+		}
+
+		return '' !== $remote ? $remote : 'unknown';
+	}
+
+	/**
+	 * Name of the header a trusted proxy states the visitor address in.
+	 *
+	 * Default `X-Forwarded-For`. Set another one only if *every* trusted proxy
+	 * overwrites it, e.g. `define( 'JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER', 'X-Real-IP' );`
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string
+	 */
+	public function get_client_ip_header(): string {
+		$header = defined( 'JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER' ) ? constant( 'JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER' ) : 'X-Forwarded-For';
+
+		/**
+		 * Filters the header a trusted proxy states the visitor address in.
+		 *
+		 * @since 1.3.0
+		 *
+		 * @param string $header Header name, e.g. 'X-Forwarded-For' or 'CF-Connecting-IP'.
+		 */
+		$header = apply_filters( 'jpkcom_hide_login_client_ip_header', $header );
+
+		return is_string( $header ) && 1 === preg_match( '/^[A-Za-z0-9-]+$/', $header ) ? $header : 'X-Forwarded-For';
+	}
+
+	/**
+	 * Address the web server saw, normalised.
+	 *
+	 * @return string Empty if there is no usable one.
+	 */
+	public function get_remote_address(): string {
+		return isset( $_SERVER['REMOTE_ADDR'] ) ? $this->normalize_ip( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) ) : '';
+	}
+
+	/**
+	 * Whether the request reached us from a declared trusted proxy.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	public function is_from_trusted_proxy(): bool {
 		$trusted = $this->get_trusted_proxies();
+		$remote  = $this->get_remote_address();
 
-		if ( empty( $trusted ) || ! $this->is_ip_in_list( $remote, $trusted ) ) {
-			return $remote;
+		return '' === $remote ? in_array( 'unix:', $trusted, true ) : $this->is_ip_in_list( $remote, $trusted );
+	}
+
+	/**
+	 * Names of forwarding headers the request carries.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string[]
+	 */
+	public function get_forwarding_headers(): array {
+		return array_values(
+			array_filter(
+				[ 'X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'CF-Connecting-IP' ],
+				static fn( string $name ): bool => ! empty( $_SERVER[ 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) ) ] )
+			)
+		);
+	}
+
+	/**
+	 * A forwarding header as it was sent.
+	 *
+	 * Not sanitize_text_field(): that empties or cuts a text with a stray `<!--`
+	 * or an invalid byte. A visitor could send one, the proxy would append the
+	 * real address, and we would no longer see it. normalize_ip() lets nothing
+	 * but addresses through.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $name Header name.
+	 *
+	 * @return string
+	 */
+	private function get_header( string $name ): string {
+		$value = $_SERVER[ 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) ) ] ?? ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- See above.
+
+		return is_string( $value ) ? (string) wp_unslash( $value ) : '';
+	}
+
+	/**
+	 * Addresses a forwarding header states. Anybody can send these headers, so
+	 * this serves to recognise a wrong configuration, not a visitor.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $name Header name.
+	 *
+	 * @return string[] Normalised addresses.
+	 */
+	public function get_stated_addresses( string $name ): array {
+		return array_values( array_filter( array_map( [ $this, 'normalize_ip' ], explode( ',', $this->get_header( $name ) ) ) ) );
+	}
+
+	/**
+	 * Whether a header says that the address is an undeclared proxy with a public
+	 * address, such as a server of Cloudflare, and not the visitor.
+	 *
+	 * CF-Connecting-IP decides if it is there. Where the web server has already
+	 * restored the visitor address, the header states the very same one.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip IP address from get_current_ip().
+	 *
+	 * @return bool
+	 */
+	public function hides_other_visitor( string $ip ): bool {
+		$cloudflare = $this->get_stated_addresses( 'CF-Connecting-IP' );
+
+		// Also true behind a declared proxy, if Cloudflare in front of it is not.
+		if ( [] !== $cloudflare ) {
+			return $cloudflare[0] !== $ip;
 		}
 
-		// Cloudflare sets this to the originating client and overwrites anything
-		// the client sent, so it is a single trustworthy value behind CF.
-		if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
-			$candidate = trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) );
-
-			if ( filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
-				return $candidate;
-			}
+		if ( $this->is_from_trusted_proxy() ) {
+			return false;
 		}
 
-		if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
-			$forwarded = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) );
+		$real = $this->get_stated_addresses( 'X-Real-IP' );
 
-			// The chain is client, proxy1, proxy2 ... - only the entries appended
-			// by our own trusted proxies can be believed. Walk from the right and
-			// stop at the first address that is not itself a trusted proxy; the
-			// left-hand entries are attacker-supplied.
-			$chain = array_reverse( array_map( 'trim', explode( ',', $forwarded ) ) );
+		return [] !== $real && ! in_array( $ip, [ ...$real, ...$this->get_stated_addresses( 'X-Forwarded-For' ) ], true );
+	}
 
-			foreach ( $chain as $candidate ) {
-				if ( false === filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
-					break;
-				}
+	/**
+	 * Bring an address into its one canonical spelling.
+	 *
+	 * `2001:DB8:0::1` and `2001:db8::1` are the same address, and so are
+	 * `::ffff:192.0.2.1` and `192.0.2.1`. Comparing the text, as before 1.3.0,
+	 * accepted such whitelist entries but never matched them. A port, as some
+	 * proxies append it, is dropped.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip Address, optionally `ip:port` or `[ip]:port`.
+	 *
+	 * @return string Empty if it is not an address.
+	 */
+	public function normalize_ip( string $ip ): string {
+		$ip = trim( $ip, " \t\"" );
 
-				if ( ! $this->is_ip_in_list( $candidate, $trusted ) ) {
-					return $candidate;
-				}
-			}
+		if ( 1 === preg_match( '/^\[([0-9a-f:.]+)\](?::\d+)?$/i', $ip, $m ) || 1 === preg_match( '/^(\d+\.\d+\.\d+\.\d+):\d+$/', $ip, $m ) ) {
+			$ip = $m[1];
 		}
 
-		if ( ! empty( $_SERVER['HTTP_X_REAL_IP'] ) ) {
-			$candidate = trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REAL_IP'] ) ) );
-
-			if ( filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
-				return $candidate;
-			}
+		if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return '';
 		}
 
-		return $remote;
+		$bin = (string) inet_pton( $ip );
+
+		if ( 16 === strlen( $bin ) && ( str_starts_with( $bin, self::V4_MAPPED ) || str_starts_with( $bin, self::V4_TRANSLATED ) ) ) {
+			$bin = substr( $bin, 12 );
+		}
+
+		return (string) inet_ntop( $bin );
+	}
+
+	/**
+	 * What an address is counted and blocked as.
+	 *
+	 * A single IPv6 subscriber has at least a /64, that is 2^64 addresses, so
+	 * counting single addresses never blocked anyone who rotated them.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip IP address, or a key returned by this method.
+	 *
+	 * @return string IPv4 address or IPv6 /64 range.
+	 */
+	public function get_client_key( string $ip ): string {
+		$ip = $this->normalize_ip( (string) preg_replace( '#/64$#', '', trim( $ip ) ) );
+
+		if ( ! str_contains( $ip, ':' ) ) {
+			return $ip;
+		}
+
+		return inet_ntop( substr( (string) inet_pton( $ip ), 0, 8 ) . str_repeat( "\0", 8 ) ) . '/64';
 	}
 
 	/**
@@ -121,7 +326,8 @@ class JPKCom_Hide_Login_IP_Manager {
 	 *
 	 * Configure via `define( 'JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES', '173.245.48.0/20, 2400:cb00::/32' );`
 	 * or the `jpkcom_hide_login_trusted_proxies` filter. Entries may be single
-	 * addresses or CIDR ranges, IPv4 or IPv6.
+	 * addresses or CIDR ranges, IPv4 or IPv6. `unix:` stands for a proxy that
+	 * connects through a Unix socket, where PHP gets no usable REMOTE_ADDR.
 	 *
 	 * @since 1.2.5
 	 *
@@ -160,7 +366,7 @@ class JPKCom_Hide_Login_IP_Manager {
 		foreach ( $proxies as $entry ) {
 			$entry = trim( (string) $entry );
 
-			if ( '' !== $entry && $this->validate_ip_or_range( $entry ) ) {
+			if ( 'unix:' === $entry || ( '' !== $entry && $this->validate_ip_or_range( $entry ) ) ) {
 				$clean[] = $entry;
 			}
 		}
@@ -169,40 +375,77 @@ class JPKCom_Hide_Login_IP_Manager {
 	}
 
 	/**
-	 * Whether an address looks like a proxy or gateway rather than a visitor.
+	 * Whether an address is not a public one.
 	 *
 	 * If every request appears to come from a loopback, private, link-local or
 	 * CGNAT address, the site is sitting behind something - a reverse proxy, a
-	 * CDN, a container router, a load balancer - and `REMOTE_ADDR` is that hop,
-	 * not the visitor. Two things follow, both bad and both silent:
-	 *
-	 * - All visitors share one address, so five failed logins from anywhere lock
-	 *   out everybody.
-	 * - If that address happens to be 127.0.0.1, ::1 or SERVER_ADDR, it is on the
-	 *   built-in whitelist, and both the wp-login.php block and the brute-force
-	 *   protection are effectively switched off for the entire internet.
-	 *
-	 * The cure is to declare the proxy via `JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES`
-	 * so the forwarded headers may be believed. This method exists so the admin
-	 * screen can point that out instead of leaving it to be discovered.
+	 * CDN, a container router - and `REMOTE_ADDR` is that hop, not the visitor.
+	 * All visitors then share one address, and five failed logins from anywhere
+	 * lock out everybody. The cure is to declare the proxy via
+	 * `JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES`.
 	 *
 	 * @since 1.2.7
+	 * @since 1.3.0 Also recognises 100.64.0.0/10 and other non-global ranges.
 	 *
 	 * @param string $ip IP address to classify.
 	 *
 	 * @return bool True if the address cannot be a public visitor address.
 	 */
 	public function looks_like_proxy_address( string $ip ): bool {
-		if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			return false;
+		return false !== filter_var( $ip, FILTER_VALIDATE_IP )
+			&& false === filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE );
+	}
+
+	/**
+	 * Whether an address probably stands for many visitors: that of a proxy in a
+	 * private network or of a Cloudflare server.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip IP address from get_current_ip().
+	 *
+	 * @return bool
+	 */
+	public function is_shared_address( string $ip ): bool {
+		return $this->looks_like_proxy_address( $ip ) || $this->is_ip_in_list( $ip, self::CLOUDFLARE );
+	}
+
+	/**
+	 * Whether an address is this server itself.
+	 *
+	 * @param string $ip Normalised IP address.
+	 *
+	 * @return bool
+	 */
+	private function is_own_address( string $ip ): bool {
+		$server = isset( $_SERVER['SERVER_ADDR'] ) ? $this->normalize_ip( sanitize_text_field( wp_unslash( $_SERVER['SERVER_ADDR'] ) ) ) : '';
+
+		return in_array( $ip, array_filter( [ '127.0.0.1', '::1', $server ] ), true );
+	}
+
+	/**
+	 * Whether failures of an address can be held against it.
+	 *
+	 * Not if there is no address, and not if the server's own address stands in
+	 * for all visitors because an undeclared proxy runs on the same machine:
+	 * counting there would lock out everybody at once. An owner who has withdrawn
+	 * the trust in the own address wants its failures counted, whatever headers
+	 * a neighbour on the same server sends along.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip IP address from get_current_ip().
+	 *
+	 * @return bool
+	 */
+	public function is_attributable( string $ip ): bool {
+		$ip = $this->normalize_ip( $ip );
+
+		if ( '' === $ip || ! $this->is_own_address( $ip ) ) {
+			return '' !== $ip;
 		}
 
-		// Public addresses are what a directly reached site sees.
-		if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-			return false;
-		}
-
-		return true;
+		return ! $this->trusts_localhost() && ! $this->is_from_trusted_proxy();
 	}
 
 	/**
@@ -213,24 +456,83 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return bool True if whitelisted, false otherwise.
 	 */
 	public function is_ip_whitelisted( string $ip ): bool {
-		// Always whitelist localhost and server IP.
-		$default_whitelist = [
-			'127.0.0.1',
-			'::1',
-		];
+		$ip = $this->normalize_ip( $ip );
 
-		if ( ! empty( $_SERVER['SERVER_ADDR'] ) ) {
-			$default_whitelist[] = sanitize_text_field( wp_unslash( $_SERVER['SERVER_ADDR'] ) );
+		return '' !== $ip && ( $this->is_built_in_whitelisted( $ip ) || $this->is_ip_in_list( $ip, $this->get_whitelist() ) );
+	}
+
+	/**
+	 * Whether the server's own address is exempt for this request.
+	 *
+	 * Meant for someone on the machine itself, e.g. through an SSH tunnel. It
+	 * does not apply to a request that went through a proxy: behind one on the
+	 * same machine every visitor of the internet arrives from 127.0.0.1.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip Normalised IP address.
+	 *
+	 * @return bool
+	 */
+	private function is_built_in_whitelisted( string $ip ): bool {
+		return $this->is_own_address( $ip ) && $ip === $this->get_remote_address() && ! $this->is_from_trusted_proxy() && [] === $this->get_forwarding_headers() && $this->trusts_localhost();
+	}
+
+	/**
+	 * Whether the owner leaves direct requests from the server itself alone.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	private function trusts_localhost(): bool {
+		$trust = ! defined( 'JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST' ) || (bool) constant( 'JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST' );
+
+		/**
+		 * Filters whether requests from the server itself are whitelisted.
+		 *
+		 * @since 1.3.0
+		 *
+		 * @param bool $trust Default true, or JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST.
+		 */
+		return (bool) apply_filters( 'jpkcom_hide_login_trust_localhost', $trust );
+	}
+
+	/**
+	 * Transient name of one block.
+	 *
+	 * Every block has its own entry, so parallel blocks cannot overwrite each
+	 * other and a short one cannot end a longer one. The generation makes
+	 * "clear all" work with a persistent object cache, where entries cannot be
+	 * listed.
+	 *
+	 * @param string $key Client key.
+	 *
+	 * @return string
+	 */
+	private function block_name( string $key ): string {
+		return 'block_' . (int) JPKCom_Hide_Login_Settings::read( 'block_generation', 0 ) . '_' . $this->hash_ip( $key );
+	}
+
+	/**
+	 * Get the active block of an address.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $ip IP address.
+	 *
+	 * @return array{ip: string, blocked_at: int, expiry: int, level: int}|null
+	 */
+	public function get_block( string $ip ): ?array {
+		$key = $this->get_client_key( $ip );
+
+		if ( '' === $key ) {
+			return null;
 		}
 
-		if ( in_array( $ip, $default_whitelist, true ) ) {
-			return true;
-		}
+		$block = JPKCom_Hide_Login_Settings::get_temp( $this->block_name( $key ) );
 
-		// Check user-defined whitelist.
-		$whitelist = $this->get_whitelist();
-
-		return $this->is_ip_in_list( $ip, $whitelist );
+		return is_array( $block ) && (int) ( $block['expiry'] ?? 0 ) > time() ? $block : null;
 	}
 
 	/**
@@ -241,24 +543,7 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return bool True if blocked, false otherwise.
 	 */
 	public function is_ip_blocked( string $ip ): bool {
-		$blocked_list = $this->get_blocked_ips();
-		$ip_hash      = $this->hash_ip( $ip );
-
-		if ( ! isset( $blocked_list[ $ip_hash ] ) ) {
-			return false;
-		}
-
-		// Check if block has expired.
-		$expiry = $blocked_list[ $ip_hash ]['expiry'] ?? 0;
-
-		if ( $expiry < time() ) {
-			// Block expired, clean it up.
-			$this->unblock_ip( $ip );
-
-			return false;
-		}
-
-		return true;
+		return null !== $this->get_block( $ip );
 	}
 
 	/**
@@ -266,51 +551,58 @@ class JPKCom_Hide_Login_IP_Manager {
 	 *
 	 * @param string $ip       IP address to block.
 	 * @param int    $duration Duration in seconds (default 600 = 10 minutes).
+	 * @param int    $level    How many blocks this address had lately, this one included.
 	 *
 	 * @return bool True on success, false on failure.
 	 */
-	public function block_ip( string $ip, int $duration = 600 ): bool {
-		$blocked_list = $this->get_blocked_ips();
-		$ip_hash      = $this->hash_ip( $ip );
-		$expiry       = time() + $duration;
+	public function block_ip( string $ip, int $duration = 600, int $level = 1 ): bool {
+		$key = $this->get_client_key( $ip );
 
-		$blocked_list[ $ip_hash ] = [
-			'ip'         => $ip, // Store for display purposes only.
+		if ( '' === $key ) {
+			return false;
+		}
+
+		$block = [
+			'ip'         => $key, // Plain, so that the admin screen can show it.
 			'blocked_at' => time(),
-			'expiry'     => $expiry,
+			'expiry'     => time() + $duration,
+			'level'      => $level,
 		];
 
-		return $this->save_blocked_ips( $blocked_list, $duration );
+		if ( ! JPKCom_Hide_Login_Settings::set_temp( $this->block_name( $key ), $block, $duration ) ) {
+			return false;
+		}
+
+		// Only for display: a lost update here loses a line, not a block.
+		$index                          = $this->get_blocked_ips();
+		$index[ $this->hash_ip( $key ) ] = $block;
+		$this->save_index( array_slice( $index, -self::INDEX_LIMIT, null, true ) );
+
+		return true;
 	}
 
 	/**
 	 * Unblock an IP address.
 	 *
-	 * @param string $ip IP address to unblock.
+	 * @param string $ip IP address, or IPv6 /64 range as listed.
 	 *
-	 * @return bool True on success, false on failure.
+	 * @return bool True if it was blocked.
 	 */
 	public function unblock_ip( string $ip ): bool {
-		$blocked_list = $this->get_blocked_ips();
-		$ip_hash      = $this->hash_ip( $ip );
+		$key     = $this->get_client_key( $ip );
+		$blocked = null !== $this->get_block( $ip );
 
-		if ( ! isset( $blocked_list[ $ip_hash ] ) ) {
+		if ( '' === $key ) {
 			return false;
 		}
 
-		unset( $blocked_list[ $ip_hash ] );
+		JPKCom_Hide_Login_Settings::delete_temp( $this->block_name( $key ) );
 
-		// Calculate remaining TTL for transient.
-		$max_expiry = 0;
-		foreach ( $blocked_list as $data ) {
-			if ( isset( $data['expiry'] ) && $data['expiry'] > $max_expiry ) {
-				$max_expiry = $data['expiry'];
-			}
-		}
+		$index = $this->get_blocked_ips();
+		unset( $index[ $this->hash_ip( $key ) ] );
+		$this->save_index( $index );
 
-		$ttl = max( 1, $max_expiry - time() );
-
-		return $this->save_blocked_ips( $blocked_list, $ttl );
+		return $blocked;
 	}
 
 	/**
@@ -319,53 +611,43 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return bool True on success, false on failure.
 	 */
 	public function clear_all_blocks(): bool {
-		// delete_transient() is false when there was nothing to delete; an empty
-		// block list is what clearing asks for, so that is success too (1.2.14).
-		delete_transient( self::BLOCKED_IPS_KEY );
+		$generation = (int) JPKCom_Hide_Login_Settings::read( 'block_generation', 0 );
 
-		return false === get_transient( self::BLOCKED_IPS_KEY );
+		foreach ( array_keys( $this->get_blocked_ips() ) as $hash ) {
+			JPKCom_Hide_Login_Settings::delete_temp( 'block_' . $generation . '_' . $hash );
+		}
+
+		$this->save_index( [] );
+
+		// Invalidates blocks the index does not know.
+		return JPKCom_Hide_Login_Settings::write( 'block_generation', $generation + 1 );
 	}
 
 	/**
-	 * Get all blocked IPs.
+	 * Get the list of blocked IPs.
 	 *
-	 * @return array Array of blocked IPs with metadata.
+	 * @return array<string, array> Blocks with metadata, the latest last.
 	 */
 	public function get_blocked_ips(): array {
-		$blocked = get_transient( self::BLOCKED_IPS_KEY );
+		$index = JPKCom_Hide_Login_Settings::get_temp( 'block_index' );
 
-		if ( ! is_array( $blocked ) ) {
-			return [];
+		return array_filter( is_array( $index ) ? $index : [], static fn( $block ): bool => (int) ( $block['expiry'] ?? 0 ) > time() );
+	}
+
+	/**
+	 * Store the list of blocked IPs.
+	 *
+	 * @param array $index Blocks by hash.
+	 *
+	 * @return void
+	 */
+	private function save_index( array $index ): void {
+		if ( [] === $index ) {
+			JPKCom_Hide_Login_Settings::delete_temp( 'block_index' );
+			return;
 		}
 
-		// Clean expired entries.
-		$now     = time();
-		$changed = false;
-
-		foreach ( $blocked as $hash => $data ) {
-			if ( ! isset( $data['expiry'] ) || $data['expiry'] <= $now ) {
-				unset( $blocked[ $hash ] );
-				$changed = true;
-			}
-		}
-
-		if ( $changed ) {
-			if ( empty( $blocked ) ) {
-				$this->clear_all_blocks();
-			} else {
-				// Calculate remaining TTL.
-				$max_expiry = 0;
-				foreach ( $blocked as $data ) {
-					if ( isset( $data['expiry'] ) && $data['expiry'] > $max_expiry ) {
-						$max_expiry = $data['expiry'];
-					}
-				}
-				$ttl = max( 1, $max_expiry - $now );
-				$this->save_blocked_ips( $blocked, $ttl );
-			}
-		}
-
-		return $blocked;
+		JPKCom_Hide_Login_Settings::set_temp( 'block_index', $index, max( 1, max( array_column( $index, 'expiry' ) ) - time() ) );
 	}
 
 	/**
@@ -374,79 +656,171 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return array Array of whitelisted IP addresses and ranges.
 	 */
 	public function get_whitelist(): array {
-		$whitelist = get_option( self::WHITELIST_OPTION, [] );
+		$whitelist = JPKCom_Hide_Login_Settings::read( 'ip_whitelist', [] );
 
-		if ( ! is_array( $whitelist ) ) {
-			return [];
+		return is_array( $whitelist ) ? array_values( array_filter( $whitelist, 'is_string' ) ) : [];
+	}
+
+	/**
+	 * Get the notes to the whitelist entries.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return array<string, string> Entry => note.
+	 */
+	public function get_whitelist_notes(): array {
+		$notes = JPKCom_Hide_Login_Settings::read( 'whitelist_notes', [] );
+
+		return is_array( $notes ) ? $notes : [];
+	}
+
+	/**
+	 * The stored spelling of a whitelist entry, if it is on the list.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $entry IP address or CIDR range in any spelling.
+	 *
+	 * @return string|null
+	 */
+	public function find_whitelist_entry( string $entry ): ?string {
+		$wanted = $this->normalize_entry( $entry );
+
+		foreach ( $this->get_whitelist() as $stored ) {
+			if ( $stored === $entry || $this->normalize_entry( $stored ) === $wanted ) {
+				return $stored;
+			}
 		}
 
-		return $whitelist;
+		return null;
+	}
+
+	/**
+	 * Canonical spelling of an address or range.
+	 *
+	 * @param string $entry IP address or CIDR range.
+	 *
+	 * @return string
+	 */
+	private function normalize_entry( string $entry ): string {
+		$parts = explode( '/', trim( $entry ), 2 );
+		$ip    = $this->normalize_ip( $parts[0] );
+
+		if ( '' === $ip ) {
+			return trim( $entry );
+		}
+
+		if ( ! isset( $parts[1] ) ) {
+			return $ip;
+		}
+
+		$bits = (int) trim( $parts[1] );
+
+		// ::ffff:a.b.c.d/96+n is the IPv4 range a.b.c.d/n.
+		if ( str_contains( $parts[0], ':' ) && ! str_contains( $ip, ':' ) ) {
+			if ( $bits < 96 ) {
+				return trim( $entry );
+			}
+			$bits -= 96;
+		}
+
+		return $ip . '/' . $bits;
 	}
 
 	/**
 	 * Add an IP address or range to the whitelist.
 	 *
-	 * @param string $ip IP address or CIDR range to whitelist.
+	 * A range that covers every address is refused: it would switch the whole
+	 * plugin off without saying so.
+	 *
+	 * @param string $ip   IP address or CIDR range to whitelist.
+	 * @param string $note Optional reminder what the entry is for.
 	 *
 	 * @return bool True on success, false on failure.
 	 */
-	public function add_to_whitelist( string $ip ): bool {
+	public function add_to_whitelist( string $ip, string $note = '' ): bool {
 		$ip = trim( $ip );
 
-		if ( empty( $ip ) ) {
+		if ( '' === $ip || ! $this->validate_ip_or_range( $ip ) || $this->covers_everything( $ip ) ) {
 			return false;
 		}
 
-		// Validate IP or CIDR.
-		if ( ! $this->validate_ip_or_range( $ip ) ) {
-			return false;
+		$stored = $this->find_whitelist_entry( $ip );
+
+		if ( null === $stored ) {
+			$stored = $this->normalize_entry( $ip );
+
+			if ( ! JPKCom_Hide_Login_Settings::write( 'ip_whitelist', [ ...$this->get_whitelist(), $stored ] ) ) {
+				return false;
+			}
 		}
 
-		$whitelist = $this->get_whitelist();
-
-		if ( in_array( $ip, $whitelist, true ) ) {
-			return true; // Already whitelisted.
+		if ( '' !== $note ) {
+			JPKCom_Hide_Login_Settings::write( 'whitelist_notes', [ $stored => $note ] + $this->get_whitelist_notes() );
 		}
 
-		$whitelist[] = $ip;
-
-		return update_option( self::WHITELIST_OPTION, $whitelist );
+		return true;
 	}
 
 	/**
 	 * Remove an IP address or range from the whitelist.
 	 *
-	 * @param string $ip IP address or CIDR range to remove.
+	 * @param string $ip IP address or CIDR range to remove, in any spelling.
 	 *
 	 * @return bool True on success, false on failure.
 	 */
 	public function remove_from_whitelist( string $ip ): bool {
-		$whitelist = $this->get_whitelist();
-		$key       = array_search( $ip, $whitelist, true );
+		$stored = $this->find_whitelist_entry( $ip );
 
-		if ( false === $key ) {
+		if ( null === $stored ) {
 			return false;
 		}
 
-		unset( $whitelist[ $key ] );
-		$whitelist = array_values( $whitelist ); // Re-index array.
+		$notes = $this->get_whitelist_notes();
 
-		return update_option( self::WHITELIST_OPTION, $whitelist );
+		if ( isset( $notes[ $stored ] ) ) {
+			unset( $notes[ $stored ] );
+			JPKCom_Hide_Login_Settings::write( 'whitelist_notes', $notes );
+		}
+
+		return JPKCom_Hide_Login_Settings::write( 'ip_whitelist', array_values( array_diff( $this->get_whitelist(), [ $stored ] ) ) );
 	}
 
 	/**
-	 * Clear the entire whitelist.
+	 * Whether a range has the prefix length 0 and so matches every address.
 	 *
-	 * @return bool True on success, false on failure.
+	 * @since 1.3.0
+	 *
+	 * @param string $entry IP address or CIDR range.
+	 *
+	 * @return bool
 	 */
-	public function clear_whitelist(): bool {
-		return delete_option( self::WHITELIST_OPTION );
+	public function covers_everything( string $entry ): bool {
+		return $this->validate_ip_or_range( $entry ) && str_ends_with( $this->normalize_entry( $entry ), '/0' );
+	}
+
+	/**
+	 * Whether a range is so large that it is more likely a typing error.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $entry IP address or CIDR range.
+	 *
+	 * @return bool
+	 */
+	public function is_broad_range( string $entry ): bool {
+		$parts = explode( '/', $this->normalize_entry( $entry ), 2 );
+
+		return isset( $parts[1] ) && (int) $parts[1] < ( str_contains( $parts[0], ':' ) ? 32 : 8 );
 	}
 
 	/**
 	 * Check if an IP is in a list (supports CIDR ranges).
 	 *
-	 * @param string $ip   IP address to check.
+	 * Both sides are normalised here rather than only on save, so entries that
+	 * are already stored in another spelling match as well.
+	 *
+	 * @param string $ip   Normalised IP address to check.
 	 * @param array  $list List of IPs and CIDR ranges.
 	 *
 	 * @return bool True if IP is in list, false otherwise.
@@ -455,13 +829,7 @@ class JPKCom_Hide_Login_IP_Manager {
 		foreach ( $list as $entry ) {
 			$entry = trim( $entry );
 
-			// Check for CIDR range.
-			if ( str_contains( $entry, '/' ) ) {
-				if ( $this->ip_in_range( $ip, $entry ) ) {
-					return true;
-				}
-			} elseif ( $ip === $entry ) {
-				// Exact match.
+			if ( str_contains( $entry, '/' ) ? $this->ip_in_range( $ip, $entry ) : $ip === $this->normalize_ip( $entry ) ) {
 				return true;
 			}
 		}
@@ -496,6 +864,13 @@ class JPKCom_Hide_Login_IP_Manager {
 		// never matched even though the admin UI accepted them.
 		$ip_bin     = @inet_pton( $ip );
 		$subnet_bin = @inet_pton( trim( $subnet ) );
+
+		// A range written as ::ffff:a.b.c.d/96+n is the IPv4 range a.b.c.d/n;
+		// addresses arrive here already converted by normalize_ip().
+		if ( false !== $subnet_bin && 16 === strlen( $subnet_bin ) && (int) $mask >= 96 && ( str_starts_with( $subnet_bin, self::V4_MAPPED ) || str_starts_with( $subnet_bin, self::V4_TRANSLATED ) ) ) {
+			$subnet_bin = substr( $subnet_bin, 12 );
+			$mask       = (string) ( (int) $mask - 96 );
+		}
 
 		if ( false === $ip_bin || false === $subnet_bin ) {
 			return false;
@@ -573,36 +948,19 @@ class JPKCom_Hide_Login_IP_Manager {
 	/**
 	 * Derive a stable, non-guessable key for an IP address.
 	 *
-	 * Note what this does and does not achieve: the block list stores the plain
-	 * address alongside the key so the admin screen can display it, so this is
-	 * not anonymisation. What the site salt does buy is that the key cannot be
+	 * Note what this does and does not achieve: a block stores the plain address
+	 * alongside the key so the admin screen can display it, so this is not
+	 * anonymisation. What the site salt does buy is that the key cannot be
 	 * recomputed without it - a plain `md5( $ip )` is reversible for IPv4 by
-	 * walking all 2^32 addresses in seconds, which makes it useless as a
-	 * privacy measure and as an unguessable identifier alike.
+	 * walking all 2^32 addresses in seconds.
 	 *
 	 * @since 1.2.5 Salted HMAC instead of a bare MD5.
 	 *
-	 * @param string $ip IP address to hash.
+	 * @param string $key Client key, see get_client_key().
 	 *
-	 * @return string Keyed hash of the IP address.
+	 * @return string Keyed hash.
 	 */
-	private function hash_ip( string $ip ): string {
-		return hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) );
-	}
-
-	/**
-	 * Save blocked IPs list to transient.
-	 *
-	 * @param array $blocked_list Array of blocked IPs.
-	 * @param int   $ttl          Time to live in seconds.
-	 *
-	 * @return bool True on success, false on failure.
-	 */
-	private function save_blocked_ips( array $blocked_list, int $ttl ): bool {
-		if ( empty( $blocked_list ) ) {
-			return delete_transient( self::BLOCKED_IPS_KEY );
-		}
-
-		return set_transient( self::BLOCKED_IPS_KEY, $blocked_list, $ttl );
+	public function hash_ip( string $key ): string {
+		return hash_hmac( 'sha256', $key, wp_salt( 'auth' ) );
 	}
 }

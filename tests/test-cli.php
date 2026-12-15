@@ -48,10 +48,11 @@ final class WP_CLI {
 
 require_once __DIR__ . '/../includes/class-ip-manager.php';
 require_once __DIR__ . '/../includes/class-login-protection.php';
+require_once __DIR__ . '/../includes/class-health.php';
 require_once __DIR__ . '/../includes/class-wp-cli.php';
 
 $ipm = new JPKCom_Hide_Login_IP_Manager();
-$cli = new JPKCom_Hide_Login_WP_CLI( $ipm, new JPKCom_Hide_Login_Login_Protection( $ipm ) );
+$cli = new JPKCom_Hide_Login_WP_CLI( $ipm, new JPKCom_Hide_Login_Login_Protection( $ipm ), new JPKCom_Hide_Login_Health( $ipm ) );
 
 /** Run one subcommand, return its log and whether it ended with an error. */
 function run_cli( callable $fn ): array {
@@ -68,7 +69,7 @@ function run_cli( callable $fn ): array {
 section( 'IP manager: clear_all_blocks()' );
 $GLOBALS['__transients'] = [];
 chk( 'nothing blocked: clearing succeeds', true === $ipm->clear_all_blocks() );
-$GLOBALS['__transients']['jpkcom_hide_login_blocked_ips'] = [ 'k' => [ 'ip' => '203.0.113.9', 'expiry' => time() + 60 ] ];
+$ipm->block_ip( '203.0.113.9', 60 );
 chk( 'one block: clearing succeeds', true === $ipm->clear_all_blocks() );
 chk( 'one block: the list is gone afterwards', [] === $ipm->get_blocked_ips() );
 
@@ -77,7 +78,7 @@ $GLOBALS['__transients'] = [];
 [ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'clear' ] ) );
 chk( 'nothing blocked: exit 0', ! $halted, json_encode( $log ) );
 chk( 'nothing blocked: says so', 1 === count( $log ) && str_starts_with( $log[0], 'success: ' ) && str_contains( $log[0], 'No IPs' ), json_encode( $log ) );
-$GLOBALS['__transients']['jpkcom_hide_login_blocked_ips'] = [ 'k' => [ 'ip' => '203.0.113.9', 'expiry' => time() + 60 ] ];
+$ipm->block_ip( '203.0.113.9', 60 );
 [ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'clear' ] ) );
 chk( 'one block: exit 0, cleared', ! $halted && [ 'success: All blocked IPs have been cleared.' ] === $log, json_encode( $log ) );
 
@@ -94,5 +95,32 @@ chk( 'add invalid: error', $halted, json_encode( $log ) );
 chk( 'remove: removed', ! $halted && [ 'success: IP address removed from whitelist: 203.0.113.9' ] === $log, json_encode( $log ) );
 [ $log, $halted ] = run_cli( static fn() => $cli->whitelist( [ 'remove', '203.0.113.9' ] ) );
 chk( 'remove absent: error that names the cause', $halted && str_contains( implode( ' ', $log ), 'not on the whitelist' ), json_encode( $log ) );
+
+[ $log, $halted ] = run_cli( static fn() => $cli->whitelist( [ 'add', '0.0.0.0/0' ] ) );
+chk( 'add a range that covers everything: refused', $halted && [] === $ipm->get_whitelist(), json_encode( $log ) );
+
+section( 'wp jpkcom-hide-login blocked remove' );
+reset_state();
+$ipm->block_ip( '203.0.113.9', 60 );
+$ipm->block_ip( '198.51.100.4', 60 );
+[ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'remove', '203.0.113.9' ] ) );
+chk( 'remove: only that address', ! $halted && ! $ipm->is_ip_blocked( '203.0.113.9' ) && $ipm->is_ip_blocked( '198.51.100.4' ), json_encode( $log ) );
+[ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'remove', '203.0.113.9' ] ) );
+chk( 'remove again: exit 0, says so', ! $halted && str_contains( $log[0], 'was not blocked' ), json_encode( $log ) );
+[ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'remove' ] ) );
+chk( 'remove without address: error', $halted );
+
+section( 'wp jpkcom-hide-login protection' );
+reset_state();
+[ $log, $halted ] = run_cli( static fn() => $cli->protection( [ 'max-attempts', '10' ] ) );
+chk( 'set a number', ! $halted && 10 === JPKCom_Hide_Login_Settings::get( 'max_attempts' ), json_encode( $log ) );
+foreach ( [ [ 'max-attempts', '0' ], [ 'max-attempts', '101' ], [ 'max-attempts', 'x' ], [ 'attempt-window', '86401' ], [ 'notify', '2' ], [ 'blocked-response', 'x' ], [ 'unknown', '1' ] ] as $args ) {
+	[ $log, $halted ] = run_cli( static fn() => $cli->protection( $args ) );
+	chk( 'refuses ' . implode( ' ', $args ), $halted && 10 === JPKCom_Hide_Login_Settings::get( 'max_attempts' ), json_encode( $log ) );
+}
+[ $log, $halted ] = run_cli( static fn() => $cli->protection( [ 'blocked-response', 'theme' ] ) );
+chk( 'set the answer for blocked requests', ! $halted && 'theme' === JPKCom_Hide_Login_Settings::get( 'blocked_response' ), json_encode( $log ) );
+[ $log, $halted ] = run_cli( static fn() => $cli->protection( [ 'notify', '0' ] ) );
+chk( 'set a switch to what it already is: exit 0', ! $halted, json_encode( $log ) );
 
 exit( summary() );

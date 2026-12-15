@@ -6,8 +6,10 @@ name: CI
 #
 # Also runs on every push to main: a required status check only applies to pull
 # requests, so a direct push with bypass rights skipped the checks entirely.
-# Tags are deliberately not covered - those are built by release.yml.
+# Tags are not listed here: release.yml calls this workflow and builds only if
+# it succeeds.
 on:
+  workflow_call:
   push:
     branches:
       - main
@@ -22,9 +24,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint & Guards
+  checks:
+    name: Checks (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5', '8.6']
 
     steps:
       - name: Checkout repository
@@ -33,7 +39,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # 2.40.0
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php }}
           coverage: none
 
       - name: Setup Python
@@ -134,6 +140,9 @@ jobs:
             echo "No tests/test-*.php found."
           fi
 
+      - name: The version is the same everywhere
+        run: bash .github/check-versions.sh
+
       - name: Validate workflow and Dependabot YAML
         run: |
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml
@@ -157,11 +166,62 @@ jobs:
         # auto-updater trusts.
         run: |
           set -euo pipefail
-          # Cover both valid YAML forms: "uses:" and "- uses:".
-          if unpinned=$(grep -rnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/ | grep -vE '@[0-9a-f]{40}'); then
+          # Cover both valid YAML forms: "uses:" and "- uses:". A workflow of this
+          # repository ("./...") comes from the same commit and cannot be pinned.
+          if unpinned=$(grep -rnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/ | grep -vE '@[0-9a-f]{40}|uses:[[:space:]]+\./\.github/workflows/[a-z-]+\.yml$'); then
             echo "$unpinned" | while IFS= read -r line; do
               echo "::error::Not pinned to a 40-character commit SHA: $line"
             done
             exit 1
           fi
           echo "OK - all actions pinned to a commit SHA."
+
+  integration:
+    name: WordPress ${{ matrix.wp }}, PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - wp: '6.9'
+            php: '8.3'
+          - wp: 'latest'
+            php: '8.6'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Start the test server
+        run: tests/integration/lab up "$WP"
+        env:
+          WP: ${{ matrix.wp }}
+          PHP_VERSION: ${{ matrix.php }}
+
+      - name: Walk the real request paths in four layouts
+        run: php tests/integration/run.php
+
+  # Branch protection and the Dependabot auto-merge wait for a check with exactly
+  # this name. A matrix job would report as "... (8.3)" and the required check
+  # would never arrive, so this one collects the results. "always()" matters: a
+  # skipped required check counts as passed.
+  lint:
+    name: Lint & Guards
+    if: always()
+    needs: [checks, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All checks succeeded
+        run: |
+          echo "checks: $CHECKS, integration: $INTEGRATION"
+          [ "$CHECKS" = success ] && [ "$INTEGRATION" = success ]
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          INTEGRATION: ${{ needs.integration.result }}

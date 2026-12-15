@@ -2,8 +2,7 @@
 /**
  * Mask Login Class
  *
- * Handles the masking of the WordPress login URL by replacing
- * wp-login.php with a custom slug.
+ * Handles custom login URL and hides wp-login.php from unauthorized access.
  *
  * @package JPKCom_Hide_Login
  * @since 1.0.0
@@ -18,7 +17,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Class JPKCom_Hide_Login_Mask_Login
  *
- * Manages the login URL masking functionality.
+ * Serves wp-login.php under the slug, blocks the original addresses, and makes
+ * core print the masked URL wherever it would print wp-login.php.
+ *
+ * Filter callbacks are loosely typed on purpose: they are public hooks, and
+ * callers pass null often enough that a strict signature would be a fatal error
+ * waiting to happen.
  */
 class JPKCom_Hide_Login_Mask_Login {
 
@@ -28,13 +32,6 @@ class JPKCom_Hide_Login_Mask_Login {
 	 * @var JPKCom_Hide_Login_IP_Manager
 	 */
 	private JPKCom_Hide_Login_IP_Manager $ip_manager;
-
-	/**
-	 * Custom login slug.
-	 *
-	 * @var string
-	 */
-	private string $custom_slug;
 
 	/**
 	 * Whether the current request is the masked login page itself.
@@ -48,59 +45,73 @@ class JPKCom_Hide_Login_Mask_Login {
 	private bool $is_custom_login_request = false;
 
 	/**
+	 * Whether the theme is already showing its 404 page for a blocked request.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @var bool
+	 */
+	private bool $showing_404 = false;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param JPKCom_Hide_Login_IP_Manager $ip_manager   IP Manager instance.
-	 * @param string                       $custom_slug  Custom login slug.
+	 * @param JPKCom_Hide_Login_IP_Manager $ip_manager IP Manager instance.
 	 */
-	public function __construct( JPKCom_Hide_Login_IP_Manager $ip_manager, string $custom_slug ) {
-		$this->ip_manager  = $ip_manager;
-		$this->custom_slug = $custom_slug;
+	public function __construct( JPKCom_Hide_Login_IP_Manager $ip_manager ) {
+		$this->ip_manager = $ip_manager;
 	}
 
 	/**
-	 * Initialize hooks for mask login functionality.
+	 * Initialize hooks for mask login functionality. Runs on `plugins_loaded`.
 	 *
 	 * @return void
 	 */
 	public function init_hooks(): void {
-		jpkcom_hide_login_log( 'Mask_Login init_hooks called. Custom slug: ' . $this->custom_slug );
+		$this->is_custom_login_request = $this->matches_login_url();
 
-		// Handle login requests early.
+		if ( $this->is_custom_login_request ) {
+			// As early as possible: core derives the language of the page and
+			// whether a fatal error deserves a recovery mail from this variable.
+			$GLOBALS['pagenow'] = $this->is_signup_request() ? 'wp-signup.php' : 'wp-login.php';
+
+			// Page caches know wp-login.php by name, not the slug.
+			if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+				define( 'DONOTCACHEPAGE', true );
+			}
+		}
+
+		add_action( 'setup_theme', [ $this, 'release_customizer' ], 1 );
 		add_action( 'init', [ $this, 'handle_login_request' ], 1 );
+		add_filter( 'auth_redirect_scheme', [ $this, 'guard_auth_redirect' ], PHP_INT_MAX );
+		add_action( 'template_redirect', [ $this, 'guard_admin_locations' ], 999 );
 
-		// Filter redirects to replace wp-login.php URLs.
-		add_filter( 'wp_redirect', [ $this, 'filter_wp_redirect' ], 10, 2 );
-
-		// Filter URLs to use custom slug.
-		add_filter( 'login_url', [ $this, 'filter_login_url' ], 10, 3 );
-		add_filter( 'logout_url', [ $this, 'filter_logout_url' ], 10, 2 );
-		add_filter( 'lostpassword_url', [ $this, 'filter_lostpassword_url' ], 10, 2 );
-		add_filter( 'register_url', [ $this, 'filter_register_url' ], 10 );
-		add_filter( 'logout_redirect', [ $this, 'filter_logout_redirect' ], 10, 3 );
-
-		jpkcom_hide_login_log( 'All filters registered' );
-
-		// Filter site_url and network_site_url for wp-login.php references.
-		add_filter( 'site_url', [ $this, 'filter_site_url' ], 100, 3 );
+		// Print the masked URL instead of wp-login.php.
+		add_filter( 'site_url', [ $this, 'filter_site_url' ], 100, 4 );
 		add_filter( 'network_site_url', [ $this, 'filter_network_site_url' ], 100, 3 );
+		add_filter( 'login_url', [ $this, 'filter_login_url' ], 10, 2 );
+		add_filter( 'logout_url', [ $this, 'filter_login_url' ], 10, 2 );
+		add_filter( 'lostpassword_url', [ $this, 'filter_lostpassword_url' ], 10, 2 );
+		add_filter( 'register_url', [ $this, 'filter_login_url' ], 10 );
+		add_filter( 'logout_redirect', [ $this, 'filter_logout_redirect' ], 10 );
+		add_filter( 'wp_redirect', [ $this, 'filter_wp_redirect' ], 10 );
+		add_filter( 'woocommerce_logout_default_redirect_url', [ $this, 'filter_login_url' ], 10 );
+		add_filter( 'login_language_dropdown_args', [ $this, 'keep_slug_in_language_form' ] );
 
-		// Handle password reset links.
-		add_action( 'login_form_rp', [ $this, 'handle_password_reset' ], 1 );
-		add_action( 'login_form_resetpass', [ $this, 'handle_password_reset' ], 1 );
+		// Links that core handles only, or better, at wp-login.php.
+		add_filter( 'recovery_mode_begin_url', [ $this, 'filter_recovery_url' ], 10, 3 );
+		add_filter( 'user_request_action_email_content', [ $this, 'filter_request_mail' ], 10, 2 );
 
-		// Multisite signup support.
+		// Multisite signup and new-site mail.
 		if ( is_multisite() ) {
 			add_filter( 'wp_signup_location', [ $this, 'filter_signup_url' ], 10 );
+			add_filter( 'update_welcome_email', [ $this, 'filter_welcome_email' ], 10, 2 );
 		}
 
-		// WooCommerce compatibility.
-		if ( class_exists( 'WooCommerce' ) ) {
-			add_filter( 'woocommerce_logout_default_redirect_url', [ $this, 'filter_woocommerce_logout' ], 10 );
-		}
-
-		// Prevent admin redirect for non-logged-in users.
-		remove_action( 'template_redirect', 'wp_redirect_admin_locations', 1000 );
+		// No page or post may take the slug later on.
+		add_filter( 'wp_unique_post_slug_is_bad_hierarchical_slug', [ $this, 'reserve_hierarchical_slug' ], 10, 4 );
+		add_filter( 'wp_unique_post_slug_is_bad_flat_slug', [ $this, 'reserve_flat_slug' ], 10, 2 );
+		add_filter( 'wp_unique_post_slug_is_bad_attachment_slug', [ $this, 'reserve_flat_slug' ], 10, 2 );
 	}
 
 	/**
@@ -109,78 +120,297 @@ class JPKCom_Hide_Login_Mask_Login {
 	 * @return void
 	 */
 	public function handle_login_request(): void {
-		// Skip for AJAX and REST API requests.
-		if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			return;
 		}
 
-		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
-			return;
-		}
+		JPKCom_Hide_Login_Health::maybe_answer_self_test( $this->is_custom_login_request );
 
-		// Skip for WooCommerce AJAX.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Routing decision on a public request; nothing is read or written.
-		if ( ! empty( $_GET['wc-ajax'] ) ) {
-			return;
-		}
-
-		$request_path = $this->get_request_path();
-		$segments     = '' === $request_path ? [] : explode( '/', $request_path );
-		$script_path  = $this->get_script_path();
-		$script       = basename( $script_path );
-		$ip           = $this->ip_manager->get_current_ip();
-
-		jpkcom_hide_login_log( 'handle_login_request - Request path: ' . $request_path . ' | Script: ' . $script_path . ' | Custom slug: ' . $this->custom_slug );
-
-		// Serve login page if custom slug is accessed.
-		if ( $request_path === $this->custom_slug ) {
-			jpkcom_hide_login_log( 'Serving login page for: ' . $request_path );
-			$this->is_custom_login_request = true;
+		if ( $this->is_custom_login_request ) {
 			$this->serve_login_page();
 		}
 
-		// admin-ajax.php must stay reachable for logged-out users.
-		if ( 'admin-ajax.php' === $script ) {
+		$segments    = explode( '/', strtolower( $this->get_request_path() ) );
+		$script_path = strtolower( $this->get_script_path() );
+		$script      = basename( $script_path );
+
+		// Reachable for everybody by design: plugins hang public forms and AJAX
+		// calls on them. guard_auth_redirect() covers the pages of WordPress 7.2
+		// that ask for a login even there.
+		//
+		// There is no exception for `?wc-ajax=` or DOING_AJAX, as there was until
+		// 1.2.14: WooCommerce's calls go to index.php, which is never blocked,
+		// and one query parameter opened wp-login.php to everybody.
+		if ( in_array( $script, [ 'admin-ajax.php', 'admin-post.php' ], true ) ) {
 			return;
 		}
 
-		// Block access to wp-admin for non-logged-in users.
-		// Matching the first path segment rather than searching the whole path:
-		// a substring test also caught legitimate content such as
-		// /my-wp-admin-guide/ and 404'd it for every visitor.
-		$in_wp_admin = ( ( $segments[0] ?? '' ) === 'wp-admin' ) || str_starts_with( $script_path, 'wp-admin/' );
-
-		if ( ! is_user_logged_in() && $in_wp_admin ) {
-			$this->show_404();
+		// Core itself requests this one without a login, after an update and for
+		// every site of a network, and ignores an error: the database would stay
+		// at the old version unnoticed. It contains no link to the login page.
+		if ( 'upgrade.php' === $script && wp_installing() ) {
+			return;
 		}
 
-		// Block direct access to wp-login.php.
-		if ( $this->targets_script( 'wp-login.php', $script, $segments ) ) {
-			// Check if IP is whitelisted.
-			if ( $this->ip_manager->is_ip_whitelisted( $ip ) ) {
+		// Compare whole path segments: a search in the string also caught content
+		// such as /my-wp-admin-guide/. The script path covers WordPress in a
+		// subdirectory or in its own directory.
+		$in_wp_admin = 'wp-admin' === explode( '/', strtolower( $this->get_relative_path() ) )[0] || in_array( 'wp-admin', explode( '/', $script_path ), true );
+
+		if ( $in_wp_admin && ! is_user_logged_in() ) {
+			$this->deny();
+			return;
+		}
+
+		foreach ( [ 'wp-login.php', 'wp-signup.php', 'wp-register.php' ] as $file ) {
+			if ( ! $this->targets_script( $file, $script, $segments ) ) {
+				continue;
+			}
+
+			if ( 'wp-login.php' === $file && 'wp-login.php' === $script && $this->is_allowed_login_action() ) {
 				return;
 			}
 
-			$this->show_404();
-		}
-
-		// Block direct access to wp-signup.php.
-		//
-		// Deliberately not limited to Multisite. On a single site wp-signup.php
-		// answers with `wp_redirect( wp_registration_url() )`, and because
-		// filter_register_url() rewrites that to the custom slug, one anonymous
-		// request to /wp-signup.php handed the secret slug straight back in the
-		// Location header - the very disclosure filter_wp_redirect() guards
-		// against. The page has no purpose outside Multisite anyway, and on
-		// Multisite signup is reached through the masked slug with
-		// ?action=signup.
-		if ( $this->targets_script( 'wp-signup.php', $script, $segments ) ) {
-			if ( $this->ip_manager->is_ip_whitelisted( $ip ) ) {
+			// wp-signup.php and wp-register.php redirect to the registration URL
+			// and so to the slug, on a single site as well. Signup of a network is
+			// reached through the slug with ?action=signup.
+			if ( $this->ip_manager->is_ip_whitelisted( $this->ip_manager->get_current_ip() ) && ! JPKCom_Hide_Login_Health::is_leak_check() ) {
 				return;
 			}
 
-			$this->show_404();
+			$this->deny();
+			return;
 		}
+	}
+
+	/**
+	 * Keep the Customizer from answering an anonymous request before we do.
+	 *
+	 * It asks for a login on `setup_theme`, when no theme is loaded yet. The
+	 * answer to customize.php would then differ from that to the rest of wp-admin.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return void
+	 */
+	public function release_customizer(): void {
+		global $pagenow, $wp_customize;
+
+		if ( 'customize.php' === $pagenow && $wp_customize instanceof \WP_Customize_Manager && ! is_user_logged_in() ) {
+			remove_action( 'setup_theme', [ $wp_customize, 'setup_theme' ] );
+		}
+	}
+
+	/**
+	 * Requests to wp-login.php that visitors need and that show no login form.
+	 *
+	 * wp-login.php reads its action from $_REQUEST, where the POST body wins, and
+	 * replaces it when `key` or `checkemail` is in the query. Checking $_GET alone
+	 * would let `?action=postpass` plus `action=login` in the body through.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	private function is_allowed_login_action(): bool {
+		// phpcs:disable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- Compared only; core validates each of these requests.
+		$action = $_REQUEST['action'] ?? '';
+		$method = $_SERVER['REQUEST_METHOD'] ?? '';
+
+		if ( ! is_string( $action ) || $action !== ( $_GET['action'] ?? '' ) || isset( $_GET['key'] ) || isset( $_GET['checkemail'] ) ) {
+			return false;
+		}
+
+		switch ( $action ) {
+			case 'postpass':
+				// Password of a protected post. The form is public, so it must not
+				// contain the slug.
+				return 'POST' === $method && is_string( $_POST['post_password'] ?? null );
+
+			case 'confirmaction':
+				// Link of a privacy request, mailed to people outside the site.
+				$id  = $_GET['request_id'] ?? '';
+				$key = $_GET['confirm_key'] ?? '';
+
+				return 'GET' === $method && is_string( $id ) && is_string( $key ) && '' !== $key
+					&& true === wp_validate_user_request_key( (int) $id, sanitize_text_field( wp_unslash( $key ) ) );
+
+			case 'entered_recovery_mode':
+				// Core sends the holder of a valid recovery link here.
+				if ( 'GET' === $method && wp_is_recovery_mode() ) {
+					wp_safe_redirect( JPKCom_Hide_Login_Slug::login_url( null, null, 'action=entered_recovery_mode' ) );
+					exit;
+				}
+		}
+		// phpcs:enable
+
+		return false;
+	}
+
+	/**
+	 * Keep core from redirecting an anonymous visitor to the login page.
+	 *
+	 * Several files in wp-admin get past the check by path or call
+	 * auth_redirect() under circumstances of their own: customize.php,
+	 * async-upload.php, the font-library and connectors pages of WordPress 7.2
+	 * through admin-ajax.php. Each handed out the slug in the Location header.
+	 * Core passes every such redirect through this filter first.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $scheme Scheme, passed through.
+	 *
+	 * @return mixed
+	 */
+	public function guard_auth_redirect( mixed $scheme = '' ): mixed {
+		if ( $this->is_custom_login_request || is_user_logged_in() ) {
+			return $scheme;
+		}
+
+		/**
+		 * Filters whether auth_redirect() is answered like a blocked request for
+		 * anonymous visitors. Return false for pages that shall lead visitors to
+		 * the login page; this tells them its address.
+		 *
+		 * A home page that asks for a login is the front door of a members' site,
+		 * so this one leads there by default.
+		 *
+		 * @since 1.3.0
+		 *
+		 * @param bool $block Default true, except for the plain home page.
+		 */
+		if ( apply_filters( 'jpkcom_hide_login_block_auth_redirect', ! $this->is_plain_home_request() ) ) {
+			$this->deny( true );
+		}
+
+		return $scheme;
+	}
+
+	/**
+	 * Switch off core's /login, /admin and /dashboard shortcuts for visitors.
+	 *
+	 * They lead to the login page. Logged-in users keep them, and with them
+	 * /.well-known/change-password. For visitors the latter is followed only if
+	 * the site points it to a public page.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return void
+	 */
+	public function guard_admin_locations(): void {
+		if ( is_user_logged_in() ) {
+			return;
+		}
+
+		remove_action( 'template_redirect', 'wp_redirect_admin_locations', 1000 );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compared only.
+		if ( ! is_404() || '/.well-known/change-password' !== untrailingslashit( (string) ( $_SERVER['REQUEST_URI'] ?? '' ) ) ) {
+			return;
+		}
+
+		/** This filter is documented in wp-includes/canonical.php */
+		$url = apply_filters( 'wp_change_password_url', admin_url( 'profile.php' ) );
+
+		if ( is_string( $url ) && '' !== $url && ! str_contains( $url, '/wp-admin' ) && ! str_contains( $url, 'wp-login.php' ) && ! str_starts_with( $url, JPKCom_Hide_Login_Slug::login_url() ) ) {
+			wp_safe_redirect( $url );
+			exit;
+		}
+	}
+
+	/**
+	 * Whether the request asks for the masked login page.
+	 *
+	 * Besides `/slug/` also `/?slug`: it needs no rewrite rules and so still works
+	 * when the pretty URL does not.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	private function matches_login_url(): bool {
+		// A slug stored before 1.3.0 may be percent-encoded, the path is decoded.
+		$slug = rawurldecode( JPKCom_Hide_Login_Slug::current() );
+		$path = $this->get_relative_path();
+
+		if ( $path === $slug || 'index.php/' . $slug === $path ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compared only.
+		$query = explode( '&', (string) wp_unslash( $_SERVER['QUERY_STRING'] ?? '' ) )[0];
+
+		JPKCom_Hide_Login_Slug::$query_request = in_array( $path, [ '', 'index.php' ], true ) && rawurldecode( rtrim( $query, '=' ) ) === $slug;
+
+		return JPKCom_Hide_Login_Slug::$query_request;
+	}
+
+	/**
+	 * Whether the request asks for the home page and nothing else.
+	 *
+	 * With a query or a form it could be a probe for a plugin that asks for a
+	 * login under circumstances of its own. Multilingual plugins have home pages
+	 * such as /de/ or /?lang=de.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	private function is_plain_home_request(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- Compared only.
+		$query = [] === $_POST ? (string) ( $_SERVER['QUERY_STRING'] ?? '' ) : null;
+
+		if ( null === $query || is_admin() ) {
+			return false;
+		}
+
+		if ( '' === $query && in_array( $this->get_relative_path(), [ '', 'index.php' ], true ) ) {
+			return true;
+		}
+
+		// Polylang filters home_url() only for some callers.
+		foreach ( [ home_url( '/' ), function_exists( 'pll_home_url' ) ? pll_home_url() : '' ] as $home ) {
+			if ( is_string( $home ) && '' !== $home && $query === (string) wp_parse_url( $home, PHP_URL_QUERY )
+				&& $this->get_request_path() === trim( rawurldecode( (string) wp_parse_url( $home, PHP_URL_PATH ) ), '/' ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the masked page is asked for the signup form of a network.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return bool
+	 */
+	private function is_signup_request(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public page routing; wp-signup.php has its own nonce.
+		return is_multisite() && isset( $_GET['action'] ) && 'signup' === $_GET['action'];
+	}
+
+	/**
+	 * Path of the request below the home URL of the site.
+	 *
+	 * Until 1.2.14 the slug was compared with the whole path, so nobody could log
+	 * in where the home URL has a path itself: WordPress in a subdirectory and the
+	 * subsites of a subdirectory network.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string Normalised path without leading/trailing slashes.
+	 */
+	private function get_relative_path(): string {
+		$path = $this->get_request_path();
+		$home = trim( rawurldecode( (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_PATH ) ), '/' );
+
+		if ( '' === $home || $path === $home ) {
+			return '' === $home ? $path : '';
+		}
+
+		return str_starts_with( $path, $home . '/' ) ? substr( $path, strlen( $home ) + 1 ) : $path;
 	}
 
 	/**
@@ -225,6 +455,9 @@ class JPKCom_Hide_Login_Mask_Login {
 	 * request URI contains, `SCRIPT_NAME` reflects the file PHP is running. For
 	 * a pretty permalink it is `index.php`, so ordinary pages never match.
 	 *
+	 * With nginx it may have path info at the end. `/wp-login.php/admin-ajax.php`
+	 * runs wp-login.php and must not pass for admin-ajax.php.
+	 *
 	 * @since 1.2.5
 	 *
 	 * @return string Script path without a leading slash.
@@ -233,7 +466,7 @@ class JPKCom_Hide_Login_Mask_Login {
 		// See get_request_path(): compared, normalised, never output.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$script = isset( $_SERVER['SCRIPT_NAME'] ) ? (string) wp_unslash( $_SERVER['SCRIPT_NAME'] ) : '';
-		$script = (string) preg_replace( '#/+#', '/', $script );
+		$script = (string) preg_replace( [ '#/+#', '#(\.php)/.*$#is' ], [ '/', '$1' ], $script );
 
 		return ltrim( $script, '/' );
 	}
@@ -244,7 +477,12 @@ class JPKCom_Hide_Login_Mask_Login {
 	 * Checks the executing script first, then falls back to an exact path
 	 * segment match so setups that route the file through a rewrite are still
 	 * caught. A segment comparison avoids matching a page whose slug merely
-	 * contains the file name.
+	 * contains the file name. Both are lower case: on a case-insensitive file
+	 * system WP-LOGIN.PHP is the same file.
+	 *
+	 * Characters after the name do not help: core's canonical redirect removes
+	 * spaces and punctuation from the end of `/wp-register.php,` and then answers
+	 * with the registration URL, that is with the slug.
 	 *
 	 * @since 1.2.5
 	 *
@@ -255,485 +493,478 @@ class JPKCom_Hide_Login_Mask_Login {
 	 * @return bool True if the request targets the script.
 	 */
 	private function targets_script( string $file, string $script, array $segments ): bool {
-		return $file === $script || in_array( $file, $segments, true );
+		return $file === $script || [] !== preg_grep( '#^' . preg_quote( $file, '#' ) . '(?![a-z0-9_-])#', $segments );
 	}
 
 	/**
 	 * Serve the WordPress login page via custom slug.
 	 *
-	 * @return void
+	 * @return never
 	 */
-	private function serve_login_page(): void {
-		jpkcom_hide_login_log( 'serve_login_page called' );
-
-		// Handle Multisite signup requests.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public login page routing; wp-signup.php does its own nonce handling.
-		if ( is_multisite() && isset( $_GET['action'] ) && 'signup' === sanitize_key( wp_unslash( $_GET['action'] ) ) ) {
-			$GLOBALS['pagenow'] = 'wp-signup.php';
-			require_once ABSPATH . 'wp-signup.php';
-			exit;
+	private function serve_login_page(): never {
+		if ( $this->is_signup_request() ) {
+			$this->serve_signup_page();
 		}
 
 		// Declare globals that wp-login.php expects.
 		global $error, $interim_login, $action, $user_login, $user, $redirect_to;
 
-		// Tell WordPress we're on the login page.
-		$GLOBALS['pagenow'] = 'wp-login.php';
-
-		// The former dump of REQUEST_URI and the whole $_GET array is gone on
-		// purpose: it wrote every login attempt's query string - including
-		// password-reset keys - into the error log.
-		jpkcom_hide_login_log( 'Set $GLOBALS[pagenow] = wp-login.php' );
-
-		// CRITICAL: Do NOT modify $_SERVER variables!
-		// The form needs to POST to the current REQUEST_URI (our custom slug),
-		// not to wp-login.php. Only $GLOBALS['pagenow'] is needed.
-
-		// Include wp-login.php.
+		// Do NOT modify $_SERVER: the form has to POST to the URL it was requested
+		// with. $GLOBALS['pagenow'], set in init_hooks(), is all core needs.
 		require_once ABSPATH . 'wp-login.php';
 		exit;
 	}
 
 	/**
-	 * Show 404 error page.
+	 * Serve the signup page of a network via custom slug.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return never
+	 */
+	private function serve_signup_page(): never {
+		if ( ! is_main_site() ) {
+			wp_redirect( JPKCom_Hide_Login_Slug::login_url( get_main_site_id(), null, 'action=signup' ) ); // phpcs:ignore WordPress.Security.SafeRedirect -- Main site of this network.
+			exit;
+		}
+
+		// wp-signup.php loads wp-blog-header.php. index.php has already asked for
+		// themes, so that would print the theme's 404 page in front of the form.
+		add_filter( 'wp_using_themes', '__return_false' );
+
+		// At wp-signup.php core queries nothing; here it would look for a page with
+		// the slug and answer with status 404.
+		add_filter( 'request', static fn(): array => [], PHP_INT_MAX );
+
+		// The form posts to wp-signup.php, relative to the URL of the page.
+		ob_start(
+			static fn( string $html ): string => str_replace(
+				'action="wp-signup.php"',
+				'action="' . esc_url( JPKCom_Hide_Login_Slug::login_url( null, null, 'action=signup' ) ) . '"',
+				$html
+			)
+		);
+
+		// Core checks the nonce of the form only if the URL contains wp-signup.php.
+		$check = static function ( $result ) {
+			// phpcs:disable WordPress.Security.ValidatedSanitizedInput -- Handed to wp_verify_nonce() as core does.
+			$nonce = $_POST['_signup_form'] ?? '';
+			$id    = $_POST['signup_form_id'] ?? '';
+			// phpcs:enable
+			if ( is_array( $result ) && is_wp_error( $result['errors'] ?? null ) && ( ! is_string( $nonce ) || ! is_string( $id ) || ! wp_verify_nonce( $nonce, 'signup_form_' . $id ) ) ) {
+				$result['errors']->add( 'invalid_nonce', __( 'Unable to submit this form, please try again.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- Core string.
+				// Core's form shows only errors it knows; this one it knows as well.
+				$result['errors']->add( 'generic', __( 'Unable to submit this form, please try again.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- Core string.
+			}
+			return $result;
+		};
+		add_filter( 'wpmu_validate_user_signup', $check );
+		add_filter( 'wpmu_validate_blog_signup', $check );
+
+		// Globals that wp-signup.php expects.
+		global $wp_query, $active_signup, $blogname, $blog_title, $errors, $domain, $path;
+
+		require_once ABSPATH . 'wp-signup.php';
+		exit;
+	}
+
+	/**
+	 * Answer a blocked request.
+	 *
+	 * @param bool $now Answer immediately instead of waiting for `wp_loaded`,
+	 *                  which the theme's 404 page needs.
 	 *
 	 * @return void
 	 */
-	private function show_404(): void {
-		status_header( 404 );
+	private function deny( bool $now = false ): void {
 		nocache_headers();
 
+		$mode = JPKCom_Hide_Login_Settings::get( 'blocked_response' );
+
+		// On a site that asks for a login everywhere, the theme's 404 page and the
+		// home page do so as well, and we would be back here without end.
+		if ( $this->showing_404 || ( 'home' === $mode && ( $this->is_plain_home_request() || ( $now && did_action( 'wp' ) && is_front_page() ) ) ) ) {
+			$mode = 'message';
+		}
+
+		if ( 'home' === $mode ) {
+			wp_safe_redirect( home_url( '/' ) );
+			exit;
+		}
+
+		if ( 'theme' === $mode && ( ! $now || did_action( 'wp_loaded' ) ) ) {
+			if ( $now ) {
+				$this->show_theme_404();
+			}
+			add_action( 'wp_loaded', [ $this, 'show_theme_404' ], PHP_INT_MAX );
+			return;
+		}
+
+		// A translation requested before after_setup_theme would log a notice.
+		$ready = (bool) did_action( 'after_setup_theme' );
+
+		status_header( 404 );
 		wp_die(
-			esc_html__( 'Page not found.', 'jpkcom-hide-login' ),
-			esc_html__( '404 Not Found', 'jpkcom-hide-login' ),
+			$ready ? esc_html__( 'Page not found.', 'jpkcom-hide-login' ) : 'Page not found.',
+			$ready ? esc_html__( '404 Not Found', 'jpkcom-hide-login' ) : '404 Not Found',
 			[ 'response' => 404 ]
 		);
 	}
 
 	/**
-	 * Filter login_url to use custom slug.
+	 * Show the 404 page of the theme, as for any other unknown address.
 	 *
-	 * The arguments are untyped on purpose: `login_url` is a public filter and
-	 * callers pass null for "no redirect" often enough that a `string $redirect`
-	 * signature is a fatal waiting to happen. Same reasoning as
-	 * JPKCom_Hide_Login_Login_Protection::handle_failed_login().
+	 * @since 1.3.0
 	 *
-	 * @since 1.2.7 Tolerates null arguments from third-party callers.
-	 *
-	 * @param string $login_url    Original login URL.
-	 * @param mixed  $redirect     Redirect URL after login.
-	 * @param mixed  $force_reauth Whether to force re-authentication.
-	 *
-	 * @return string Modified login URL.
+	 * @return never
 	 */
-	public function filter_login_url( string $login_url, mixed $redirect = '', mixed $force_reauth = false ): string {
-		$redirect     = is_string( $redirect ) ? $redirect : '';
-		$force_reauth = (bool) $force_reauth;
+	public function show_theme_404(): never {
+		global $wp, $wp_query, $wp_the_query, $wp_rewrite, $wpdb, $post, $posts, $wp_version, $id, $comment, $user_ID;
 
-		// Check if URL already contains our custom slug - if so, don't modify.
-		if ( str_contains( $login_url, $this->custom_slug ) ) {
-			return $login_url;
+		$this->showing_404  = true;
+		$GLOBALS['pagenow'] = 'index.php';
+
+		// Below wp-admin the theme would believe to be in the admin area.
+		if ( is_admin() ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+			require_once ABSPATH . 'wp-admin/includes/screen.php';
+			$GLOBALS['current_screen'] = WP_Screen::get( 'front' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- 'front' is core's name for "not in the admin area".
 		}
 
-		// Only filter if URL contains wp-login.php.
-		if ( ! str_contains( $login_url, 'wp-login.php' ) ) {
-			return $login_url;
-		}
+		$wp->init();
+		$wp_query->init();
+		$wp_query->posts = [];
+		$wp_query->set_404();
+		$wp->register_globals();
+		status_header( 404 );
+		header( 'Content-Type: ' . get_option( 'html_type' ) . '; charset=' . get_option( 'blog_charset' ) );
 
-		$custom_url = home_url( '/' . $this->custom_slug . '/' );
+		// Both might redirect, and one of them to the login page.
+		remove_action( 'template_redirect', 'redirect_canonical' );
+		remove_action( 'template_redirect', 'wp_redirect_admin_locations', 1000 );
 
-		// Preserve query parameters.
-		$parsed_url = wp_parse_url( $login_url );
-
-		if ( ! empty( $parsed_url['query'] ) ) {
-			parse_str( $parsed_url['query'], $query_args );
-			$custom_url = add_query_arg( $query_args, $custom_url );
-		}
-
-		// Add redirect parameter.
-		if ( ! empty( $redirect ) ) {
-			$custom_url = add_query_arg( 'redirect_to', rawurlencode( $redirect ), $custom_url );
-		}
-
-		// Add reauth parameter.
-		if ( $force_reauth ) {
-			$custom_url = add_query_arg( 'reauth', '1', $custom_url );
-		}
-
-		return $custom_url;
+		add_filter( 'wp_using_themes', '__return_true' );
+		require ABSPATH . WPINC . '/template-loader.php';
+		exit;
 	}
 
 	/**
-	 * Filter logout_url to use custom slug.
+	 * Replace wp-login.php or wp-signup.php in a URL by the masked URL.
 	 *
-	 * @since 1.2.7 Tolerates a null redirect.
+	 * The query is carried over as it is. Taking it apart and building it anew,
+	 * as before 1.3.0, decoded it once too often: `John%20Doe` in a reset link
+	 * became `John Doe`, and mail programs cut the link at the space.
 	 *
-	 * @param string $logout_url Original logout URL.
-	 * @param mixed  $redirect   Redirect URL after logout.
+	 * @param string      $url     URL or path.
+	 * @param int|null    $blog_id Site the URL is for, default the current one.
+	 * @param string|null $scheme  Scheme as in home_url().
 	 *
-	 * @return string Modified logout URL.
+	 * @return string The URL unchanged if it is none of both.
 	 */
-	public function filter_logout_url( string $logout_url, mixed $redirect = '' ): string {
-		$redirect = is_string( $redirect ) ? $redirect : '';
-
-		// Check if URL already contains our custom slug - if so, don't modify.
-		if ( str_contains( $logout_url, $this->custom_slug ) ) {
-			jpkcom_hide_login_log( 'logout_url already contains custom slug: ' . $logout_url );
-			return $logout_url;
+	private function mask_url( string $url, ?int $blog_id = null, ?string $scheme = null ): string {
+		if ( 1 !== preg_match( '#^[^?]*(?<![^/])(wp-login|wp-signup)\.php(?:\?([^\#]*))?(?:\#.*)?$#s', $url, $m ) ) {
+			return $url;
 		}
 
-		// Only filter if URL contains wp-login.php.
-		if ( ! str_contains( $logout_url, 'wp-login.php' ) ) {
-			return $logout_url;
+		// Somebody else's wp-login.php is none of our business.
+		$host = wp_parse_url( $url, PHP_URL_HOST );
+
+		if ( is_string( $host ) && ! in_array( $host, [ wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( (string) get_option( 'siteurl' ), PHP_URL_HOST ), wp_parse_url( network_home_url(), PHP_URL_HOST ) ], true ) ) {
+			return $url;
 		}
 
-		jpkcom_hide_login_log( 'Filtering logout_url: ' . $logout_url );
+		$query = $m[2] ?? '';
 
-		$custom_url = home_url( '/' . $this->custom_slug . '/' );
-
-		// Preserve query parameters (action=logout, _wpnonce, etc.).
-		$parsed_url = wp_parse_url( $logout_url );
-
-		if ( ! empty( $parsed_url['query'] ) ) {
-			parse_str( $parsed_url['query'], $query_args );
-			$custom_url = add_query_arg( $query_args, $custom_url );
+		if ( 'wp-signup' === $m[1] ) {
+			return is_multisite() ? JPKCom_Hide_Login_Slug::login_url( $blog_id, $scheme, rtrim( 'action=signup&' . $query, '&' ) ) : $url;
 		}
 
-		// Add redirect parameter.
-		if ( ! empty( $redirect ) ) {
-			$custom_url = add_query_arg( 'redirect_to', rawurlencode( $redirect ), $custom_url );
+		// The password form of a protected post is public; is_allowed_login_action()
+		// lets it through at wp-login.php.
+		if ( str_starts_with( $query, 'action=postpass' ) ) {
+			return $url;
 		}
 
-		jpkcom_hide_login_log( 'New logout_url: ' . $custom_url );
-
-		return $custom_url;
-	}
-
-	/**
-	 * Filter lostpassword_url to use custom slug.
-	 *
-	 * @since 1.2.7 Tolerates a null redirect.
-	 *
-	 * @param string $lostpassword_url Original lost password URL.
-	 * @param mixed  $redirect         Redirect URL after password reset.
-	 *
-	 * @return string Modified lost password URL.
-	 */
-	public function filter_lostpassword_url( string $lostpassword_url, mixed $redirect = '' ): string {
-		$redirect   = is_string( $redirect ) ? $redirect : '';
-		$custom_url = home_url( '/' . $this->custom_slug . '/?action=lostpassword' );
-
-		if ( ! empty( $redirect ) ) {
-			$custom_url = add_query_arg( 'redirect_to', rawurlencode( $redirect ), $custom_url );
-		}
-
-		return $custom_url;
-	}
-
-	/**
-	 * Filter register_url to use custom slug.
-	 *
-	 * @param mixed $register_url Original registration URL.
-	 *
-	 * @return string Modified registration URL.
-	 */
-	public function filter_register_url( mixed $register_url = '' ): string {
-		return home_url( '/' . $this->custom_slug . '/?action=register' );
-	}
-
-	/**
-	 * Filter logout redirect to use custom login page.
-	 *
-	 * @param mixed $redirect_to           Redirect URL.
-	 * @param mixed $requested_redirect_to Requested redirect URL.
-	 * @param mixed $user                  User object.
-	 *
-	 * @return string Modified redirect URL.
-	 */
-	public function filter_logout_redirect( mixed $redirect_to = '', mixed $requested_redirect_to = '', mixed $user = null ): string {
-		$redirect_to           = is_string( $redirect_to ) ? $redirect_to : '';
-		$requested_redirect_to = is_string( $requested_redirect_to ) ? $requested_redirect_to : '';
-
-		if ( empty( $requested_redirect_to ) || str_contains( $redirect_to, 'wp-login.php' ) ) {
-			return home_url( '/' . $this->custom_slug . '/?loggedout=true' );
-		}
-
-		return $redirect_to;
-	}
-
-	/**
-	 * Filter wp_redirect to replace wp-login.php URLs.
-	 *
-	 * This is critical for making login work correctly. When WordPress
-	 * processes a login and wants to redirect, it may try to redirect
-	 * to wp-login.php with various parameters. We need to intercept
-	 * these redirects and replace wp-login.php with our custom slug.
-	 *
-	 * @param string $location Redirect location URL.
-	 * @param int    $status   HTTP status code.
-	 *
-	 * @return string Modified redirect URL.
-	 */
-	public function filter_wp_redirect( string $location, int $status ): string {
-		// Log for debugging.
-		jpkcom_hide_login_log( 'wp_redirect called with location: ' . $location );
-		jpkcom_hide_login_log( 'is_serving_login_page: ' . ( $this->is_serving_login_page() ? 'yes' : 'no' ) );
-
-		// IMPORTANT: We must filter redirects even when serving login page.
-		// After login processing, WordPress may redirect to wp-login.php with error messages.
-		// We need to replace those URLs with our custom slug.
-
-		// If URL contains wp-login.php, replace it with custom slug.
-		if ( str_contains( $location, 'wp-login.php' ) ) {
-			// Only reveal the slug where it is actually needed: while we are
-			// serving the masked login page, or to an already authenticated
-			// request. Otherwise an unauthenticated probe that provokes a
-			// redirect to wp-login.php would get the secret slug handed to it in
-			// the Location header, which defeats the masking entirely.
-			if ( ! $this->is_custom_login_request && ! is_user_logged_in() ) {
-				jpkcom_hide_login_log( 'Not rewriting redirect for anonymous request - would disclose the slug' );
-
-				return $location;
-			}
-
-			// Parse the URL to extract query parameters.
-			$parsed_url = wp_parse_url( $location );
-			$query_params = [];
-
-			if ( ! empty( $parsed_url['query'] ) ) {
-				parse_str( $parsed_url['query'], $query_params );
-			}
-
-			// Build new URL with custom slug.
-			$new_location = home_url( '/' . $this->custom_slug . '/' );
-
-			// Add query parameters if any exist.
-			if ( ! empty( $query_params ) ) {
-				$new_location = add_query_arg( $query_params, $new_location );
-			}
-
-			jpkcom_hide_login_log( 'Replacing with: ' . $new_location );
-
-			return $new_location;
-		}
-
-		return $location;
+		return JPKCom_Hide_Login_Slug::login_url( $blog_id, $scheme, $query );
 	}
 
 	/**
 	 * Filter site_url for wp-login.php references.
 	 *
-	 * @param string $url    Complete site URL.
-	 * @param mixed  $path   Path relative to site URL.
-	 * @param mixed  $scheme URL scheme.
+	 * @param mixed $url     Complete site URL.
+	 * @param mixed $path    Path relative to site URL.
+	 * @param mixed $scheme  URL scheme.
+	 * @param mixed $blog_id Site, or null for the current one.
 	 *
-	 * @return string Modified URL.
+	 * @return mixed Modified URL.
 	 */
-	public function filter_site_url( string $url, mixed $path = '', mixed $scheme = null ): string {
-		$path   = is_string( $path ) ? $path : '';
+	public function filter_site_url( mixed $url = '', mixed $path = '', mixed $scheme = null, mixed $blog_id = null ): mixed {
+		if ( ! is_string( $url ) || ! is_string( $path ) ) {
+			return $url;
+		}
+
 		$scheme = is_string( $scheme ) ? $scheme : null;
+		$masked = $this->mask_url( $path, is_numeric( $blog_id ) ? (int) $blog_id : null, $scheme );
 
-		// IMPORTANT: We MUST filter site_url even when serving login page!
-		// wp-login.php uses site_url() to build the form action attribute,
-		// so we need to replace wp-login.php with our custom slug.
-
-		if ( str_contains( $path, 'wp-login.php' ) ) {
-			// Split path and query if path contains query string.
-			$path_parts = explode( '?', $path, 2 );
-			$clean_path = $path_parts[0];
-			$path_query = isset( $path_parts[1] ) ? $path_parts[1] : '';
-
-			// Replace wp-login.php in path only.
-			$new_path = str_replace( 'wp-login.php', $this->custom_slug . '/', $clean_path );
-			$url      = home_url( $new_path, $scheme );
-
-			// Add query parameters (prefer path query over parsed URL query to avoid duplicates).
-			if ( ! empty( $path_query ) ) {
-				$url = add_query_arg( wp_parse_args( $path_query ), $url );
-			} elseif ( ! empty( wp_parse_url( $url, PHP_URL_QUERY ) ) ) {
-				// Only add parsed query if path didn't have one.
-				$parsed_query = wp_parse_url( $url, PHP_URL_QUERY );
-				parse_str( $parsed_query, $query_args );
-				$url = add_query_arg( $query_args, home_url( $new_path, $scheme ) );
-			}
+		if ( $masked === $path ) {
+			return $url;
 		}
 
-		// Handle wp-signup.php for Multisite.
-		if ( is_multisite() && str_contains( $path, 'wp-signup.php' ) ) {
-			$parsed_url = wp_parse_url( $url );
-			$new_path   = str_replace( 'wp-signup.php', $this->custom_slug . '/', $path );
-			$url        = home_url( $new_path, $scheme );
-
-			$query_args = [ 'action' => 'signup' ];
-
-			if ( ! empty( $parsed_url['query'] ) ) {
-				parse_str( $parsed_url['query'], $existing_args );
-				$query_args = array_merge( $query_args, $existing_args );
-			}
-
-			$url = add_query_arg( $query_args, $url );
-		}
-
-		return $url;
+		// Signup exists on the main site only.
+		return str_contains( $path, 'wp-signup.php' ) ? $this->mask_url( $path, get_main_site_id(), $scheme ) : $masked;
 	}
 
 	/**
 	 * Filter network_site_url for Multisite.
 	 *
-	 * @param string $url    Complete network site URL.
-	 * @param mixed  $path   Path relative to network site URL.
-	 * @param mixed  $scheme URL scheme.
+	 * Lost password and signup go to the main site, so this needs the slug of the
+	 * main site, not of the current one. wp_lostpassword_url() is the exception:
+	 * it puts the path of the current site in front.
 	 *
-	 * @return string Modified URL.
+	 * @param mixed $url    Complete network site URL.
+	 * @param mixed $path   Path relative to network site URL.
+	 * @param mixed $scheme URL scheme.
+	 *
+	 * @return mixed Modified URL.
 	 */
-	public function filter_network_site_url( string $url, mixed $path = '', mixed $scheme = null ): string {
-		$path   = is_string( $path ) ? $path : '';
-		$scheme = is_string( $scheme ) ? $scheme : null;
-
-		if ( ! is_multisite() ) {
+	public function filter_network_site_url( mixed $url = '', mixed $path = '', mixed $scheme = null ): mixed {
+		if ( ! is_multisite() || ! is_string( $url ) || ! is_string( $path ) ) {
 			return $url;
 		}
 
-		// IMPORTANT: Filter even when serving login page (same reason as filter_site_url)
+		$prefix  = trim( (string) strstr( $path, 'wp-login.php', true ), '/' );
+		$current = trim( (string) get_site()?->path, '/' );
+		$masked  = $this->mask_url( $path, '' !== $prefix && $prefix === $current ? null : get_main_site_id(), is_string( $scheme ) ? $scheme : null );
 
-		if ( str_contains( $path, 'wp-login.php' ) ) {
-			// Split path and query if path contains query string (same fix as filter_site_url).
-			$path_parts = explode( '?', $path, 2 );
-			$clean_path = $path_parts[0];
-			$path_query = isset( $path_parts[1] ) ? $path_parts[1] : '';
-
-			// Replace wp-login.php in path only.
-			$new_path = str_replace( 'wp-login.php', $this->custom_slug . '/', $clean_path );
-			$url      = network_home_url( $new_path, $scheme );
-
-			// Add query parameters (prefer path query to avoid duplicates).
-			if ( ! empty( $path_query ) ) {
-				$url = add_query_arg( wp_parse_args( $path_query ), $url );
-			} elseif ( ! empty( wp_parse_url( $url, PHP_URL_QUERY ) ) ) {
-				$parsed_query = wp_parse_url( $url, PHP_URL_QUERY );
-				parse_str( $parsed_query, $query_args );
-				$url = add_query_arg( $query_args, network_home_url( $new_path, $scheme ) );
-			}
-		}
-
-		if ( str_contains( $path, 'wp-signup.php' ) ) {
-			$parsed_url = wp_parse_url( $url );
-			$new_path   = str_replace( 'wp-signup.php', $this->custom_slug . '/', $path );
-			$url        = network_home_url( $new_path, $scheme );
-
-			$query_args = [ 'action' => 'signup' ];
-
-			if ( ! empty( $parsed_url['query'] ) ) {
-				parse_str( $parsed_url['query'], $existing_args );
-				$query_args = array_merge( $query_args, $existing_args );
-			}
-
-			$url = add_query_arg( $query_args, $url );
-		}
-
-		return $url;
+		return $masked === $path ? $url : $masked;
 	}
 
 	/**
-	 * Handle password reset links from emails.
+	 * Filter login, logout and registration URLs that still contain wp-login.php.
 	 *
-	 * @return void
+	 * Normally site_url() has replaced it already; this catches URLs that other
+	 * code put together itself.
+	 *
+	 * @param mixed $url      Original URL.
+	 * @param mixed $redirect Redirect target, if the hook passes one.
+	 *
+	 * @return mixed Modified URL.
 	 */
-	public function handle_password_reset(): void {
-		$request_path = $this->get_request_path();
-
-		if ( ! in_array( 'wp-login.php', explode( '/', $request_path ), true ) ) {
-			return;
+	public function filter_login_url( mixed $url = '', mixed $redirect = '' ): mixed {
+		if ( ! is_string( $url ) ) {
+			return $url;
 		}
 
-		$redirect_url = home_url( '/' . $this->custom_slug . '/' );
+		$masked = $this->mask_url( $url );
 
-		// The reset link carries `login`, `key` and `action`; they are handed
-		// straight back to the masked login page, so sanitise rather than trust.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A password reset link is its own credential; wp-login.php validates the key.
-		$args = array_map( 'sanitize_text_field', wp_unslash( $_GET ) );
-
-		if ( ! empty( $args ) ) {
-			$redirect_url = add_query_arg( $args, $redirect_url );
+		if ( $masked !== $url && is_string( $redirect ) && '' !== $redirect && ! str_contains( $masked, 'redirect_to=' ) ) {
+			$masked = add_query_arg( 'redirect_to', rawurlencode( $redirect ), $masked );
 		}
 
-		wp_safe_redirect( $redirect_url );
-		exit;
+		return $masked;
+	}
+
+	/**
+	 * Filter lostpassword_url to use custom slug.
+	 *
+	 * Leaves the URL alone if something else, such as WooCommerce, has a page of
+	 * its own for it.
+	 *
+	 * @param mixed $url      Original lost password URL.
+	 * @param mixed $redirect Redirect URL after password reset.
+	 *
+	 * @return mixed Modified lost password URL.
+	 */
+	public function filter_lostpassword_url( mixed $url = '', mixed $redirect = '' ): mixed {
+		return $this->filter_login_url( $url, $redirect );
+	}
+
+	/**
+	 * Filter the redirect after logout.
+	 *
+	 * @param mixed $redirect_to Redirect URL.
+	 *
+	 * @return mixed Modified redirect URL.
+	 */
+	public function filter_logout_redirect( mixed $redirect_to = '' ): mixed {
+		return is_string( $redirect_to ) ? $this->mask_url( $redirect_to ) : $redirect_to;
+	}
+
+	/**
+	 * Filter wp_redirect to replace wp-login.php URLs.
+	 *
+	 * Only where the visitor knows the slug anyway: on the masked login page, or
+	 * when logged in. An anonymous probe that provokes a redirect to wp-login.php
+	 * must not get the slug in the Location header. This covers locations that
+	 * still contain wp-login.php; guard_auth_redirect() covers those that core has
+	 * built with the masked URL already.
+	 *
+	 * @param mixed $location Redirect location URL.
+	 *
+	 * @return mixed Modified redirect URL.
+	 */
+	public function filter_wp_redirect( mixed $location = '' ): mixed {
+		if ( ! is_string( $location ) || ( ! $this->is_custom_login_request && ! is_user_logged_in() ) ) {
+			return $location;
+		}
+
+		return $this->mask_url( $location );
+	}
+
+	/**
+	 * Keep `/?slug` when the language form of the login page is submitted.
+	 *
+	 * It is a GET form without an action, so the browser drops the query. The
+	 * filter runs inside the form, in front of its first field.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $args Arguments of wp_dropdown_languages(), passed through.
+	 *
+	 * @return mixed
+	 */
+	public function keep_slug_in_language_form( mixed $args = [] ): mixed {
+		if ( $this->is_custom_login_request && rawurldecode( JPKCom_Hide_Login_Slug::current() ) !== $this->get_relative_path() ) {
+			printf( '<input type="hidden" name="%s" value="">', esc_attr( rawurldecode( JPKCom_Hide_Login_Slug::current() ) ) );
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Keep the recovery link of the fatal-error mail at wp-login.php.
+	 *
+	 * Core handles it before any plugin is loaded and only there. At the slug it
+	 * showed a normal login form and nothing else happened.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $url   Original URL.
+	 * @param mixed $token Recovery token.
+	 * @param mixed $key   Recovery key.
+	 *
+	 * @return mixed
+	 */
+	public function filter_recovery_url( mixed $url = '', mixed $token = '', mixed $key = '' ): mixed {
+		if ( ! is_string( $token ) || ! is_string( $key ) ) {
+			return $url;
+		}
+
+		return $this->unmasked_url(
+			[
+				'action'   => 'enter_recovery_mode',
+				'rm_token' => $token,
+				'rm_key'   => $key,
+			]
+		);
+	}
+
+	/**
+	 * Keep the slug out of mails that confirm a privacy request.
+	 *
+	 * They go to people outside the site. is_allowed_login_action() lets the link
+	 * through as long as its key is valid.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $content Mail text with placeholders.
+	 * @param mixed $data    Data of the request.
+	 *
+	 * @return mixed
+	 */
+	public function filter_request_mail( mixed $content = '', mixed $data = [] ): mixed {
+		if ( ! is_string( $content ) || ! is_array( $data ) || ! is_string( $data['confirm_url'] ?? null ) ) {
+			return $content;
+		}
+
+		parse_str( (string) wp_parse_url( $data['confirm_url'], PHP_URL_QUERY ), $args );
+
+		if ( ! isset( $args['request_id'], $args['confirm_key'] ) ) {
+			return $content;
+		}
+
+		$url = $this->unmasked_url(
+			[
+				'action'      => 'confirmaction',
+				'request_id'  => (string) $args['request_id'],
+				'confirm_key' => (string) $args['confirm_key'],
+			]
+		);
+
+		return str_replace( '###CONFIRM_URL###', sanitize_url( $url ), $content );
+	}
+
+	/**
+	 * The real URL of wp-login.php; site_url() would return the masked one.
+	 *
+	 * @param array<string, string> $args Query arguments, not encoded.
+	 *
+	 * @return string
+	 */
+	private function unmasked_url( array $args ): string {
+		return add_query_arg( rawurlencode_deep( $args ), untrailingslashit( (string) get_option( 'siteurl' ) ) . '/wp-login.php' );
 	}
 
 	/**
 	 * Filter signup URL for Multisite.
 	 *
-	 * @param string $url Signup URL.
+	 * @param mixed $url Signup URL.
 	 *
-	 * @return string Modified signup URL.
+	 * @return mixed Modified signup URL.
 	 */
-	public function filter_signup_url( string $url ): string {
-		if ( str_contains( $url, 'wp-signup.php' ) ) {
-			$parsed_url = wp_parse_url( $url );
-			$new_url    = home_url( '/' . $this->custom_slug . '/?action=signup' );
+	public function filter_signup_url( mixed $url = '' ): mixed {
+		return is_string( $url ) ? $this->mask_url( $url, get_main_site_id() ) : $url;
+	}
 
-			if ( ! empty( $parsed_url['query'] ) ) {
-				parse_str( $parsed_url['query'], $query_args );
-				$new_url = add_query_arg( $query_args, $new_url );
-			}
-
-			return $new_url;
+	/**
+	 * Put the masked login URL of a new site into its welcome mail.
+	 *
+	 * Core builds that address as text, so no URL filter sees it.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $mail    Mail text.
+	 * @param mixed $blog_id ID of the new site.
+	 *
+	 * @return mixed
+	 */
+	public function filter_welcome_email( mixed $mail = '', mixed $blog_id = 0 ): mixed {
+		if ( ! is_string( $mail ) || ! is_numeric( $blog_id ) ) {
+			return $mail;
 		}
 
-		return $url;
+		$url = trailingslashit( get_home_url( (int) $blog_id ) ) . 'wp-login.php';
+
+		return str_replace( [ $url, 'BLOG_URLwp-login.php' ], JPKCom_Hide_Login_Slug::login_url( (int) $blog_id ), $mail );
 	}
 
 	/**
-	 * Filter WooCommerce logout redirect.
+	 * Keep pages from taking the slug.
 	 *
-	 * @param string $redirect_url Original redirect URL.
+	 * @since 1.3.0
 	 *
-	 * @return string Modified redirect URL.
+	 * @param mixed $bad       Whether the slug is refused already.
+	 * @param mixed $slug      Slug of the page.
+	 * @param mixed $post_type Post type.
+	 * @param mixed $parent    ID of the parent page.
+	 *
+	 * @return mixed
 	 */
-	public function filter_woocommerce_logout( string $redirect_url ): string {
-		if ( str_contains( $redirect_url, 'wp-login.php' ) ) {
-			return home_url( '/' . $this->custom_slug . '/' );
-		}
-
-		return $redirect_url;
+	public function reserve_hierarchical_slug( mixed $bad = false, mixed $slug = '', mixed $post_type = '', mixed $parent = 0 ): mixed {
+		return 0 === (int) $parent ? $this->reserve_flat_slug( $bad, $slug ) : $bad;
 	}
 
 	/**
-	 * Check if we're currently serving the login page.
+	 * Keep posts and attachments from taking the slug.
 	 *
-	 * @return bool True if serving login page, false otherwise.
+	 * @since 1.3.0
+	 *
+	 * @param mixed $bad  Whether the slug is refused already.
+	 * @param mixed $slug Slug of the post.
+	 *
+	 * @return mixed
 	 */
-	private function is_serving_login_page(): bool {
-		return isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'];
-	}
-
-	/**
-	 * Get the custom login URL.
-	 *
-	 * @return string Custom login URL.
-	 */
-	public function get_login_url(): string {
-		return home_url( '/' . $this->custom_slug . '/' );
-	}
-
-	/**
-	 * Get the custom login slug.
-	 *
-	 * @return string Custom login slug.
-	 */
-	public function get_custom_slug(): string {
-		return $this->custom_slug;
-	}
-
-	/**
-	 * Set a new custom slug.
-	 *
-	 * @param string $slug New custom slug.
-	 *
-	 * @return void
-	 */
-	public function set_custom_slug( string $slug ): void {
-		$this->custom_slug = sanitize_title_with_dashes( $slug );
+	public function reserve_flat_slug( mixed $bad = false, mixed $slug = '' ): mixed {
+		return JPKCom_Hide_Login_Slug::current() === $slug ? true : $bad;
 	}
 }

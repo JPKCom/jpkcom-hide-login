@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Throwaway WordPress sites for the integration tests (needs docker, curl, unzip).
+#
+#   lab up [wp-version]                        build and start, default: latest WordPress
+#   lab new <name> [single|subdir|coredir|ms]  fresh site with the plugin active
+#   lab wp <name> <wp-cli args...>             run WP-CLI on a site
+#   lab curl <name> <path> [curl args...]      request a path of a site
+#   lab rm <name>                              drop a site
+#   lab down                                   remove containers, image and files
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
+L=${LAB_DIR:-/tmp/jpkcom-hide-login-lab}; N=jpkcom-hide-login-lab; W=$N-web; D=$N-db
+PORT=18099
+wpc() { docker exec -i -e HTTP_HOST="$1.lab.test:$PORT" "$W" wp --allow-root --path="$(docker exec "$W" cat "/sites/.$1.path")" "${@:2}"; }
+cmd=${1:?usage: see head of file}; shift
+case $cmd in
+up)
+  V=${1:-latest}; mkdir -p "$L"
+  if [[ $V == latest ]]; then U=https://wordpress.org/latest.zip; else U=https://wordpress.org/wordpress-$V.zip; fi
+  curl -sSfL -o "$L/wp.zip" "$U"; rm -rf "$L/core"; mkdir "$L/core"; unzip -q "$L/wp.zip" -d "$L/core"
+  docker build -q --build-arg PHP_VERSION="${PHP_VERSION:-8.4}" -t "$N" "$HERE" >/dev/null
+  docker rm -f "$W" "$D" >/dev/null 2>&1 || true; docker network create "$N" >/dev/null 2>&1 || true
+  docker run -d --name "$D" --network "$N" --tmpfs /var/lib/mysql -e MARIADB_ROOT_PASSWORD=lab mariadb:11.8 >/dev/null
+  docker run -d --name "$W" --network "$N" -p 127.0.0.1:$PORT:$PORT -v "$L/core/wordpress:/core:ro" -v "$REPO:/plugin:ro" "$N" >/dev/null
+  docker exec "$W" mkdir -p /sites
+  for _ in $(seq 60); do docker exec "$D" mariadb -uroot -plab -e 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 1; done
+  echo 'database did not start' >&2; exit 1;;
+down) docker rm -f "$W" "$D" >/dev/null 2>&1 || true; docker network rm "$N" >/dev/null 2>&1 || true; docker rmi "$N" >/dev/null 2>&1 || true; rm -rf "$L";;
+new)
+  n=$1; m=${2:-single}; [[ $n =~ ^[a-z0-9]+$ ]] || { echo 'bad name' >&2; exit 1; }
+  R=/sites/$n; P=$R; H=http://$n.lab.test:$PORT; U=$H
+  case $m in subdir) P=$R/blog; U=$H/blog;; coredir) P=$R/wp; U=$H/wp;; esac
+  docker exec "$W" bash -c "rm -rf $R && mkdir -p $P && cp -r /core/. $P/ && mkdir -p $P/wp-content/mu-plugins $P/wp-content/plugins/jpkcom-hide-login \
+    && cd /plugin && tar --exclude=.git --exclude=tests -cf - . | tar -xf - -C $P/wp-content/plugins/jpkcom-hide-login && printf %s $P > /sites/.$n.path"
+  docker exec "$D" mariadb -uroot -plab -e "DROP DATABASE IF EXISTS s_$n; CREATE DATABASE s_$n"
+  wpc "$n" config create --dbname="s_$n" --dbuser=root --dbpass=lab --dbhost="$D" --extra-php >/dev/null <<'X'
+define( 'WP_DEBUG', true ); define( 'WP_DEBUG_LOG', true ); define( 'WP_DEBUG_DISPLAY', false ); define( 'DISABLE_WP_CRON', true );
+define( 'WP_HTTP_BLOCK_EXTERNAL', true ); define( 'WP_ACCESSIBLE_HOSTS', '*.lab.test' );
+X
+  # The sites resolve to the server itself, so loopback requests work.
+  docker exec "$W" bash -c "grep -q ' $n.lab.test' /etc/hosts || echo 127.0.0.1 $n.lab.test >> /etc/hosts"
+  I=(--url="$U" --title="$n" --admin_user=admin --admin_password=pw-admin --admin_email=admin@example.com --skip-email)
+  rules() { printf 'RewriteEngine On\nRewriteBase %s\nRewriteRule ^index\\.php$ - [L]\nRewriteCond %%{REQUEST_FILENAME} !-f\nRewriteCond %%{REQUEST_FILENAME} !-d\nRewriteRule . %sindex.php [L]\n' "$1" "$1"; }
+  put() { docker exec -i "$W" bash -c "cat > $1"; }
+  if [[ $m == ms ]]; then
+    wpc "$n" core multisite-install "${I[@]}" >/dev/null
+    put "$P/.htaccess" <<'X'
+RewriteEngine On
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteRule ^([_0-9a-zA-Z-]+/)?wp-admin$ $1wp-admin/ [R=301,L]
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+RewriteRule ^([_0-9a-zA-Z-]+/)?(wp-(content|admin|includes).*) $2 [L]
+RewriteRule ^([_0-9a-zA-Z-]+/)?(.*\.php)$ $2 [L]
+RewriteRule . index.php [L]
+X
+    wpc "$n" site create --slug=site2 --title=Site2 >/dev/null
+    wpc "$n" plugin activate jpkcom-hide-login --network >/dev/null
+  else
+    wpc "$n" core install "${I[@]}" >/dev/null
+    wpc "$n" rewrite structure '/%postname%/' >/dev/null 2>&1
+    case $m in
+      subdir) rules /blog/ | put "$P/.htaccess";;
+      coredir) wpc "$n" option update home "$H" >/dev/null; rules / | put "$R/.htaccess"
+        echo '<?php define( "WP_USE_THEMES", true ); require __DIR__ . "/wp/wp-blog-header.php";' | put "$R/index.php";;
+      *) rules / | put "$P/.htaccess";;
+    esac
+    wpc "$n" plugin activate jpkcom-hide-login >/dev/null
+  fi
+  docker exec "$W" chown -R www-data:www-data "$R";;
+wp) wpc "$@";;
+curl) n=$1; p=$2; curl -s --path-as-is --resolve "$n.lab.test:$PORT:127.0.0.1" "http://$n.lab.test:$PORT$p" "${@:3}";;
+rm) docker exec "$W" bash -c "rm -rf /sites/$1 /sites/.$1.path"; docker exec "$D" mariadb -uroot -plab -e "DROP DATABASE IF EXISTS s_$1";;
+*) echo "unknown command $cmd" >&2; exit 1;;
+esac

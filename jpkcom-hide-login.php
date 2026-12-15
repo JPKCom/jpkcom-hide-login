@@ -3,7 +3,7 @@
 Plugin Name: JPKCom Hide Login
 Plugin URI: https://github.com/JPKCom/jpkcom-hide-login
 Description: Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.
-Version: 1.2.14
+Version: 1.3.0
 Author: Jean Pierre Kolb <jpk@jpkc.com>
 Author URI: https://www.jpkc.com/
 Contributors: JPKCom
@@ -12,7 +12,7 @@ Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.3
 Network: true
-Stable tag: 1.2.14
+Stable tag: 1.3.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: jpkcom-hide-login
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Plugin Constants
  */
 if ( ! defined( 'JPKCOM_HIDE_LOGIN_VERSION' ) ) {
-	define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.2.14' );
+	define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.0' );
 }
 
 if ( ! defined( 'JPKCOM_HIDE_LOGIN_OPTION' ) ) {
@@ -179,9 +179,13 @@ add_action( 'admin_init', static function (): void {
 /**
  * Plugin Activation Hook
  *
- * Schedule the daily cleanup cron event.
+ * Shows the notice with the login URL again; the cleanup event is scheduled on
+ * the next admin page, see below.
  */
 register_activation_hook( __FILE__, static function (): void {
+	delete_option( 'jpkcom_hide_login_notice_shown' );
+	delete_site_option( 'jpkcom_hide_login_network_notice_shown' );
+
 	if ( ! wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' ) ) {
 		wp_schedule_event( time(), 'daily', 'jpkcom_hide_login_cleanup_attempts' );
 	}
@@ -190,23 +194,29 @@ register_activation_hook( __FILE__, static function (): void {
 /**
  * Plugin Deactivation Hook
  *
- * Clear the scheduled cleanup cron event.
+ * Clear the scheduled cleanup cron event, on every site after network
+ * deactivation.
  */
-register_deactivation_hook( __FILE__, static function (): void {
-	$timestamp = wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' );
-	if ( $timestamp ) {
-		wp_unschedule_event( $timestamp, 'jpkcom_hide_login_cleanup_attempts' );
+register_deactivation_hook( __FILE__, static function ( mixed $network_wide = false ): void {
+	if ( ! is_multisite() || ! $network_wide ) {
+		wp_clear_scheduled_hook( 'jpkcom_hide_login_cleanup_attempts' );
+		return;
 	}
-	wp_clear_scheduled_hook( 'jpkcom_hide_login_cleanup_attempts' );
+
+	foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $site_id ) {
+		switch_to_blog( (int) $site_id );
+		wp_clear_scheduled_hook( 'jpkcom_hide_login_cleanup_attempts' );
+		restore_current_blog();
+	}
 } );
 
 /**
  * Ensure cleanup cron is scheduled (in case it was cleared).
  *
- * This runs on every admin page load to ensure the cron event exists.
+ * On Multisite the data is network-wide, so the main site cleans up for all.
  */
 add_action( 'admin_init', static function (): void {
-	if ( ! wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' ) ) {
+	if ( is_main_site() && ! wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' ) ) {
 		wp_schedule_event( time(), 'daily', 'jpkcom_hide_login_cleanup_attempts' );
 	}
 } );
@@ -233,8 +243,11 @@ add_action( 'init', static function (): void {
 /**
  * Load Plugin Classes
  */
+require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-settings.php';
+require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-slug.php';
 require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-ip-manager.php';
 require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-login-protection.php';
+require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-health.php';
 require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-mask-login.php';
 require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-admin-settings.php';
 
@@ -242,249 +255,41 @@ require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-admin-settings.php'
  * Bootstrap Plugin
  */
 add_action( 'plugins_loaded', static function (): void {
-	jpkcom_hide_login_log( 'Plugin bootstrap starting...' );
+	JPKCom_Hide_Login_Settings::prime();
+	JPKCom_Hide_Login_Settings::migrate();
 
-	// Initialize components.
 	$ip_manager       = new JPKCom_Hide_Login_IP_Manager();
 	$login_protection = new JPKCom_Hide_Login_Login_Protection( $ip_manager );
+	$health           = new JPKCom_Hide_Login_Health( $ip_manager );
 
-	// Load brute force settings from options.
-	$max_attempts   = (int) get_option( 'jpkcom_hide_login_max_attempts', 5 );
-	$attempt_window = (int) get_option( 'jpkcom_hide_login_attempt_window', 60 );
-	$block_duration = (int) get_option( 'jpkcom_hide_login_block_duration', 600 );
-
-	$login_protection->set_max_attempts( $max_attempts );
-	$login_protection->set_attempt_window( $attempt_window );
-	$login_protection->set_block_duration( $block_duration );
-
-	$mask_login       = new JPKCom_Hide_Login_Mask_Login( $ip_manager, jpkcom_hide_login_get_slug() );
-	$admin_settings   = new JPKCom_Hide_Login_Admin_Settings( $ip_manager, $mask_login, $login_protection );
-
-	jpkcom_hide_login_log( 'Components initialized. Slug: ' . jpkcom_hide_login_get_slug() );
-
-	// Initialize hooks.
 	$login_protection->init_hooks();
-	$mask_login->init_hooks();
+	$health->init_hooks();
 
-	jpkcom_hide_login_log( 'Hooks initialized. is_admin: ' . ( is_admin() ? 'yes' : 'no' ) );
+	// JPKCOM_HIDE_LOGIN_DISABLE is the emergency exit: wp-login.php is back, the
+	// brute force protection stays.
+	if ( ! JPKCom_Hide_Login_Health::is_mask_disabled() ) {
+		( new JPKCom_Hide_Login_Mask_Login( $ip_manager ) )->init_hooks();
+	}
 
 	if ( is_admin() ) {
-		$admin_settings->init_hooks();
+		( new JPKCom_Hide_Login_Admin_Settings( $ip_manager, $login_protection, $health ) )->init_hooks();
 	}
 
 	// Register WP-CLI commands if available.
 	if ( defined( 'WP_CLI' ) && WP_CLI ) {
 		require_once JPKCOM_HIDE_LOGIN_PLUGIN_PATH . 'includes/class-wp-cli.php';
-		$wp_cli_commands = new JPKCom_Hide_Login_WP_CLI( $ip_manager, $login_protection );
-		\WP_CLI::add_command( 'jpkcom-hide-login', $wp_cli_commands );
+		\WP_CLI::add_command( 'jpkcom-hide-login', new JPKCom_Hide_Login_WP_CLI( $ip_manager, $login_protection, $health ) );
 	}
 }, 10 );
 
 /**
  * Get the configured login slug.
  *
- * Priority:
- * 1. Network-wide slug (if multisite and set)
- * 2. Per-site option
- * 3. Default constant
+ * Priority: JPKCOM_HIDE_LOGIN_SLUG, network-wide slug (Multisite), slug of the
+ * site, JPKCOM_HIDE_LOGIN_DEFAULT_SLUG.
  *
  * @return string Sanitized slug (no leading/trailing slashes).
  */
 function jpkcom_hide_login_get_slug(): string {
-	// Check for network-wide setting in Multisite.
-	if ( is_multisite() ) {
-		$network_slug = get_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, null );
-
-		if ( null !== $network_slug && false !== $network_slug && '' !== (string) $network_slug ) {
-			$slug = sanitize_title_with_dashes( (string) $network_slug );
-
-			if ( '' !== $slug ) {
-				return $slug;
-			}
-		}
-	}
-
-	// Per-site option.
-	$option = get_option( JPKCOM_HIDE_LOGIN_OPTION, JPKCOM_HIDE_LOGIN_DEFAULT_SLUG );
-	$slug   = sanitize_title_with_dashes( (string) $option );
-
-	return '' !== $slug ? $slug : JPKCOM_HIDE_LOGIN_DEFAULT_SLUG;
-}
-
-/**
- * Show one-time activation notice with new login URL.
- */
-add_action( 'admin_notices', static function (): void {
-	if ( ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-
-	$notice_shown = get_option( 'jpkcom_hide_login_notice_shown', false );
-
-	if ( $notice_shown ) {
-		return;
-	}
-
-	$slug         = jpkcom_hide_login_get_slug();
-	$url          = home_url( '/' . $slug . '/' );
-	$network_hint = '';
-
-	if ( is_multisite() ) {
-		$network_slug = get_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, null );
-
-		if ( null !== $network_slug && false !== $network_slug && '' !== (string) $network_slug ) {
-			$network_hint = ' ' . __( '(network-wide setting active)', 'jpkcom-hide-login' );
-		}
-	}
-
-	printf(
-		'<div class="notice notice-success is-dismissible"><p><strong>%1$s</strong> <a href="%2$s" target="_blank">%3$s</a>%4$s</p></div>',
-		esc_html__( 'JPKCom Hide Login activated! Your new login URL:', 'jpkcom-hide-login' ),
-		esc_url( $url ),
-		esc_html( $url ),
-		esc_html( $network_hint )
-	);
-
-	update_option( 'jpkcom_hide_login_notice_shown', true );
-}, 20 );
-
-/**
- * Show blocked IPs notice on Dashboard and Settings page.
- */
-add_action( 'admin_notices', static function (): void {
-	global $pagenow;
-
-	if ( ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-
-	$allowed_pages = [ 'index.php', 'options-general.php' ];
-
-	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read only to decide where the notice is shown.
-	$current_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-
-	if ( 'options-general.php' === $pagenow && 'jpkcom-hide-login' !== $current_page ) {
-		return;
-	}
-
-	if ( ! in_array( $pagenow, $allowed_pages, true ) ) {
-		return;
-	}
-
-	$ip_manager  = new JPKCom_Hide_Login_IP_Manager();
-	$blocked_ips = $ip_manager->get_blocked_ips();
-
-	if ( empty( $blocked_ips ) ) {
-		return;
-	}
-
-	$count = count( $blocked_ips );
-
-	printf(
-		'<div class="notice notice-warning"><p><strong>%s</strong> %s</p></div>',
-		esc_html__( 'JPKCom Hide Login', 'jpkcom-hide-login' ),
-		esc_html(
-			sprintf(
-				/* translators: %d: Number of blocked IPs */
-				_n(
-					'%d IP is currently blocked due to multiple failed login attempts.',
-					'%d IPs are currently blocked due to multiple failed login attempts.',
-					$count,
-					'jpkcom-hide-login'
-				),
-				$count
-			)
-		)
-	);
-}, 21 );
-
-/**
- * Network Admin Menu (Multisite)
- */
-add_action( 'network_admin_menu', static function (): void {
-	if ( ! is_multisite() ) {
-		return;
-	}
-
-	add_submenu_page(
-		'settings.php',
-		__( 'JPKCom Hide Login (Network)', 'jpkcom-hide-login' ),
-		__( 'Hide Login (Network)', 'jpkcom-hide-login' ),
-		'manage_network_options',
-		'jpkcom-hide-login-network',
-		'jpkcom_hide_login_network_settings_page'
-	);
-} );
-
-/**
- * Network Settings Page Callback (Multisite)
- */
-function jpkcom_hide_login_network_settings_page(): void {
-	if ( ! is_multisite() || ! current_user_can( 'manage_network_options' ) ) {
-		return;
-	}
-
-	// Handle form submission.
-	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
-
-	if ( 'post' === $method && check_admin_referer( 'jpkcom_hide_login_network_save', 'jpkcom_hide_login_network_nonce' ) ) {
-		$posted    = isset( $_POST['jpkcom_hide_login_network_slug'] ) ? sanitize_text_field( wp_unslash( $_POST['jpkcom_hide_login_network_slug'] ) ) : '';
-		$sanitized = sanitize_title_with_dashes( (string) $posted );
-
-		if ( '' === $sanitized ) {
-			delete_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION );
-			add_settings_error(
-				'jpkcom-hide-login-network',
-				'updated',
-				esc_html__( 'Network slug removed. Sites will use their own settings.', 'jpkcom-hide-login' ),
-				'updated'
-			);
-		} else {
-			update_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, $sanitized );
-			add_settings_error(
-				'jpkcom-hide-login-network',
-				'updated',
-				esc_html__( 'Network slug updated.', 'jpkcom-hide-login' ),
-				'updated'
-			);
-		}
-	}
-
-	$network_slug = get_site_option( JPKCOM_HIDE_LOGIN_NETWORK_OPTION, '' );
-
-	settings_errors( 'jpkcom-hide-login-network' );
-	?>
-	<div class="wrap">
-		<h1><?php echo esc_html__( 'JPKCom Hide Login — Network Settings', 'jpkcom-hide-login' ); ?></h1>
-
-		<form method="post" action="">
-			<?php wp_nonce_field( 'jpkcom_hide_login_network_save', 'jpkcom_hide_login_network_nonce' ); ?>
-
-			<table class="form-table" role="presentation">
-				<tr>
-					<th scope="row">
-						<label for="jpkcom_hide_login_network_slug">
-							<?php echo esc_html__( 'Network-wide login slug', 'jpkcom-hide-login' ); ?>
-						</label>
-					</th>
-					<td>
-						<input
-							name="jpkcom_hide_login_network_slug"
-							type="text"
-							id="jpkcom_hide_login_network_slug"
-							value="<?php echo esc_attr( (string) $network_slug ); ?>"
-							class="regular-text"
-							placeholder="<?php echo esc_attr( JPKCOM_HIDE_LOGIN_DEFAULT_SLUG ); ?>"
-						/>
-						<p class="description">
-							<?php echo esc_html__( 'Set a network-wide login slug. Leave empty to let each site use its own slug.', 'jpkcom-hide-login' ); ?>
-						</p>
-					</td>
-				</tr>
-			</table>
-
-			<?php submit_button( __( 'Save Network Settings', 'jpkcom-hide-login' ) ); ?>
-		</form>
-	</div>
-	<?php
+	return JPKCom_Hide_Login_Slug::current();
 }

@@ -2,393 +2,627 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: JPKCom Hide Login 1.2.7\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/jpkcom-hide-login\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-28T17:00:08+02:00\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
+"POT-Creation-Date: 2026-12-15T17:30:20+00:00\n"
+"Project-Id-Version: JPKCom Hide Login 1.3.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/jpkcom-hide-login\n"
 "X-Domain: jpkcom-hide-login\n"
+"X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
-#: jpkcom-hide-login.php
-#: jpkcom-hide-login.php:383
+#: jpkcom-hide-login.php:3
+#: includes/class-health.php:456
 msgid "JPKCom Hide Login"
 msgstr ""
 
 #. Plugin URI of the plugin
-#: jpkcom-hide-login.php
+#: jpkcom-hide-login.php:4
 msgid "https://github.com/JPKCom/jpkcom-hide-login"
 msgstr ""
 
 #. Description of the plugin
-#: jpkcom-hide-login.php
+#: jpkcom-hide-login.php:5
 msgid "Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management."
 msgstr ""
 
 #. Author of the plugin
-#: jpkcom-hide-login.php
+#: jpkcom-hide-login.php:7
 msgid "Jean Pierre Kolb <jpk@jpkc.com>"
 msgstr ""
 
 #. Author URI of the plugin
-#: jpkcom-hide-login.php
+#: jpkcom-hide-login.php:8
 msgid "https://www.jpkc.com/"
 msgstr ""
 
-#: includes/class-admin-settings.php:111
+#: includes/class-admin-settings.php:110
 msgid "JPKCom Hide Login Settings"
 msgstr ""
 
-#: includes/class-admin-settings.php:112
+#: includes/class-admin-settings.php:111
 msgid "Hide Login"
 msgstr ""
 
-#: includes/class-admin-settings.php:200
-msgid "The slug you have provided cannot be used. Please try a different one."
+#: includes/class-admin-settings.php:126
+msgid "JPKCom Hide Login (Network)"
 msgstr ""
 
-#: includes/class-admin-settings.php:212
-msgid "A page or post already exists with this URL. Please choose a different slug."
+#: includes/class-admin-settings.php:127
+msgid "Hide Login (Network)"
 msgstr ""
 
-#: includes/class-admin-settings.php:241
-msgid "Maximum login attempts must be at least 1."
+#: includes/class-admin-settings.php:188
+msgid "To protect this website against attacks we count failed logins. For this purpose a salted hash of your IP address is stored for a short time. After several failed logins your IP address is blocked for logins for a limited time, at most 24 hours by default, and stored in plain text during that time. The legal basis is our legitimate interest in the security of the website."
+msgstr ""
+
+#: includes/class-admin-settings.php:215
+msgid "Brute force protection, blocked addresses and the whitelist apply to the whole network and are managed there."
+msgstr ""
+
+#: includes/class-admin-settings.php:218
+msgid "Brute force protection is managed by the network administrator."
+msgstr ""
+
+#: includes/class-admin-settings.php:238
+msgid "JPKCom Hide Login — Network Settings"
+msgstr ""
+
+#: includes/class-admin-settings.php:245
+msgid "Network-wide login slug"
 msgstr ""
 
 #: includes/class-admin-settings.php:251
-msgid "Maximum login attempts cannot exceed 100."
+#: includes/class-admin-settings.php:353
+msgid "The slug is set by JPKCOM_HIDE_LOGIN_SLUG in wp-config.php."
 msgstr ""
 
-#: includes/class-admin-settings.php:277
-msgid "Attempt window must be at least 1 second."
+#: includes/class-admin-settings.php:252
+msgid "Set a network-wide login slug. Leave empty to let each site use its own slug."
 msgstr ""
 
-#: includes/class-admin-settings.php:287
-msgid "Attempt window cannot exceed 3600 seconds (1 hour)."
+#: includes/class-admin-settings.php:261
+msgid "Save Network Settings"
 msgstr ""
 
-#: includes/class-admin-settings.php:313
-msgid "Block duration must be at least 1 second."
+#. translators: 1: Constant name, 2: Link to the list of addresses
+#: includes/class-admin-settings.php:296
+#, php-format
+msgid "This looks like Cloudflare. Please enter all address ranges of %2$s in wp-config.php as the constant %1$s."
 msgstr ""
 
-#: includes/class-admin-settings.php:323
-msgid "Block duration cannot exceed 86400 seconds (24 hours)."
+#: includes/class-admin-settings.php:306
+msgid "Declare the proxy in wp-config.php so its forwarded headers may be believed:"
 msgstr ""
 
-#: includes/class-admin-settings.php:401
-msgid "Custom Login URL Slug"
+#: includes/class-admin-settings.php:308
+msgid "Single addresses or CIDR ranges, comma separated, IPv4 and IPv6. Only list proxies you control — anything named here is allowed to state the visitor address. The jpkcom_hide_login_trusted_proxies filter does the same thing in PHP."
 msgstr ""
 
 #. translators: %s: Full custom login URL
-#: includes/class-admin-settings.php:418
+#: includes/class-admin-settings.php:322
 #, php-format
 msgid "Your current login URL: %s"
 msgstr ""
 
-#: includes/class-admin-settings.php:427
+#: includes/class-admin-settings.php:347
+msgid "Custom Login URL Slug"
+msgstr ""
+
+#: includes/class-admin-settings.php:355
+msgid "The slug is set for the whole network. The slug of this site applies again when the network-wide one is removed."
+msgstr ""
+
+#. translators: %s: Random slug
+#: includes/class-admin-settings.php:359
+#, php-format
+msgid "Letters, digits, hyphens and underscores. Hard to guess is best, for example: %s"
+msgstr ""
+
+#: includes/class-admin-settings.php:371
 msgid "Save Changes"
 msgstr ""
 
-#: includes/class-admin-settings.php:433
-msgid "Brute Force Protection Settings"
+#: includes/class-admin-settings.php:389
+msgid "E-mail the login URL to me"
 msgstr ""
 
-#: includes/class-admin-settings.php:444
+#: includes/class-admin-settings.php:404
 msgid "Maximum Login Attempts"
 msgstr ""
 
-#: includes/class-admin-settings.php:459
+#: includes/class-admin-settings.php:404
 msgid "Number of failed login attempts before an IP is blocked (1-100). Default: 5"
 msgstr ""
 
-#: includes/class-admin-settings.php:466
+#: includes/class-admin-settings.php:405
 msgid "Attempt Window (seconds)"
 msgstr ""
 
-#: includes/class-admin-settings.php:481
-msgid "Time window for counting failed attempts in seconds (1-3600). Default: 60"
+#: includes/class-admin-settings.php:405
+msgid "Time window for counting failed attempts in seconds (1-86400). Default: 900 (15 minutes)"
 msgstr ""
 
-#: includes/class-admin-settings.php:488
+#: includes/class-admin-settings.php:406
 msgid "Block Duration (seconds)"
 msgstr ""
 
-#. translators: %d: Block duration in minutes
-#: includes/class-admin-settings.php:506
-#, php-format
-msgid "How long to block an IP after max attempts in seconds (1-86400). Default: 600 (%d minutes)"
+#: includes/class-admin-settings.php:406
+msgid "How long to block an IP after max attempts in seconds (1-86400). Default: 600 (10 minutes)"
 msgstr ""
 
-#: includes/class-admin-settings.php:515
-msgid "Save Brute Force Settings"
+#: includes/class-admin-settings.php:409
+msgid "Repeat offenders"
 msgstr ""
 
-#: includes/class-admin-settings.php:521
+#: includes/class-admin-settings.php:409
+msgid "Block longer each time: the second block within a day lasts at least an hour, every further one a day"
+msgstr ""
+
+#: includes/class-admin-settings.php:410
+msgid "Password reset"
+msgstr ""
+
+#: includes/class-admin-settings.php:410
+msgid "Allow at most 5 password reset mails within 15 minutes per address"
+msgstr ""
+
+#: includes/class-admin-settings.php:411
+msgid "XML-RPC"
+msgstr ""
+
+#: includes/class-admin-settings.php:411
+msgid "Accept only application passwords, not the password of the account. XML-RPC does not need the login URL, so hiding it does not help there"
+msgstr ""
+
+#: includes/class-admin-settings.php:412
+msgid "Notification"
+msgstr ""
+
+#: includes/class-admin-settings.php:412
+msgid "E-mail the administrator when an address is blocked repeatedly or an account is attacked from many addresses, at most once an hour"
+msgstr ""
+
+#: includes/class-admin-settings.php:413
+msgid "Uninstall"
+msgstr ""
+
+#: includes/class-admin-settings.php:413
+msgid "Delete all settings, including slug and whitelist, when the plugin is deleted"
+msgstr ""
+
+#: includes/class-admin-settings.php:416
+msgid "Short \"Page not found\" message (fastest)"
+msgstr ""
+
+#: includes/class-admin-settings.php:417
+msgid "404 page of the theme, as for any unknown address"
+msgstr ""
+
+#: includes/class-admin-settings.php:418
+msgid "Redirect to the home page"
+msgstr ""
+
+#: includes/class-admin-settings.php:422
+msgid "Brute Force Protection Settings"
+msgstr ""
+
+#: includes/class-admin-settings.php:436
+msgid "Answer for blocked requests"
+msgstr ""
+
+#: includes/class-admin-settings.php:443
+msgid "What visitors get at wp-login.php and wp-admin."
+msgstr ""
+
+#: includes/class-admin-settings.php:458
+msgid "Save Protection Settings"
+msgstr ""
+
+#: includes/class-admin-settings.php:462
 msgid "Brute Force Protection Status"
 msgstr ""
 
-#: includes/class-admin-settings.php:524
-msgid "Current Status"
+#: includes/class-admin-settings.php:483
+msgid "Not effective: failed logins are not blocked, see the message at the top of this page."
+msgstr ""
+
+#: includes/class-admin-settings.php:484
+msgid "Active, but all visitors share one address, see the message at the top of this page."
 msgstr ""
 
 #. translators: 1: Maximum login attempts, 2: Block duration in minutes
-#: includes/class-admin-settings.php:530
+#: includes/class-admin-settings.php:494
 #, php-format
 msgid "Active - IPs are blocked for %2$d minutes after %1$d failed login attempts"
 msgstr ""
 
-#: includes/class-admin-settings.php:540
+#: includes/class-admin-settings.php:511
+#: includes/class-admin-settings.php:519
 msgid "Currently Blocked IPs"
 msgstr ""
 
-#: includes/class-admin-settings.php:545
-msgid "IP Address"
-msgstr ""
-
-#: includes/class-admin-settings.php:546
-msgid "Blocked At"
-msgstr ""
-
-#: includes/class-admin-settings.php:547
-msgid "Expires At"
-msgstr ""
-
-#: includes/class-admin-settings.php:548
-msgid "Time Remaining"
-msgstr ""
-
-#: includes/class-admin-settings.php:557
-msgid "Hidden"
-msgstr ""
-
-#: includes/class-admin-settings.php:573
-msgid "Clear All Blocked IPs"
-msgstr ""
-
-#: includes/class-admin-settings.php:578
+#: includes/class-admin-settings.php:514
 msgid "No IPs are currently blocked."
 msgstr ""
 
-#: includes/class-admin-settings.php:584
-msgid "IP Whitelist"
+#: includes/class-admin-settings.php:522
+msgid "IP Address"
 msgstr ""
 
-#: includes/class-admin-settings.php:585
-msgid "Whitelisted IP addresses will never be blocked by brute force protection. Supports CIDR notation (e.g., 192.168.1.0/24)."
+#: includes/class-admin-settings.php:523
+msgid "Blocked At"
 msgstr ""
 
-#: includes/class-admin-settings.php:589
-msgid "Your Current IP"
+#: includes/class-admin-settings.php:524
+msgid "Expires At"
 msgstr ""
 
-#: includes/class-admin-settings.php:593
-msgid "Whitelisted"
+#: includes/class-admin-settings.php:525
+msgid "Time Remaining"
 msgstr ""
 
-#: includes/class-admin-settings.php:599
-msgid "This does not look like a visitor address."
-msgstr ""
-
-#: includes/class-admin-settings.php:600
-msgid "It is a loopback, private or link-local address, which normally means the site is reached through a reverse proxy, a CDN or a container router — and that every visitor arrives with this same address."
-msgstr ""
-
-#: includes/class-admin-settings.php:604
-msgid "Brute force protection is currently ineffective:"
-msgstr ""
-
-#: includes/class-admin-settings.php:605
-msgid "this address is on the built-in whitelist, so no visitor is ever counted or blocked, and wp-login.php stays reachable for everyone."
-msgstr ""
-
-#: includes/class-admin-settings.php:609
-msgid "Until this is fixed, failed logins from anywhere in the world count against this one address, so five wrong passwords lock out every visitor at once."
-msgstr ""
-
-#: includes/class-admin-settings.php:613
-msgid "Declare the proxy in wp-config.php so its forwarded headers may be believed:"
-msgstr ""
-
-#: includes/class-admin-settings.php:619
-msgid "Single addresses or CIDR ranges, comma separated, IPv4 and IPv6. Only list proxies you control — anything named here is allowed to state the visitor address. The jpkcom_hide_login_trusted_proxies filter does the same thing in PHP."
-msgstr ""
-
-#. translators: %s: Comma separated list of trusted proxy addresses or ranges
-#: includes/class-admin-settings.php:627
-#, php-format
-msgid "Trusted proxies: %s"
-msgstr ""
-
-#: includes/class-admin-settings.php:638
-msgid "Add IP to Whitelist"
-msgstr ""
-
-#: includes/class-admin-settings.php:646
-msgid "IP Address or CIDR Range"
-msgstr ""
-
-#: includes/class-admin-settings.php:659
-msgid "Enter a single IP address or a CIDR range."
-msgstr ""
-
-#: includes/class-admin-settings.php:664
-msgid "Add to Whitelist"
-msgstr ""
-
-#: includes/class-admin-settings.php:669
-msgid "Current Whitelist"
-msgstr ""
-
-#: includes/class-admin-settings.php:673
-msgid "IP Address / Range"
-msgstr ""
-
-#: includes/class-admin-settings.php:674
+#: includes/class-admin-settings.php:526
+#: includes/class-admin-settings.php:628
 msgid "Actions"
 msgstr ""
 
-#: includes/class-admin-settings.php:687
-msgid "Remove"
+#: includes/class-admin-settings.php:536
+msgid "Unblock"
 msgstr ""
 
-#: includes/class-admin-settings.php:696
+#: includes/class-admin-settings.php:543
+msgid "Clear All Blocked IPs"
+msgstr ""
+
+#: includes/class-admin-settings.php:561
+msgid "IP Whitelist"
+msgstr ""
+
+#: includes/class-admin-settings.php:562
+msgid "Whitelisted IP addresses will never be blocked by brute force protection and can open wp-login.php directly. Supports CIDR notation (e.g., 192.168.1.0/24)."
+msgstr ""
+
+#: includes/class-admin-settings.php:564
+msgid "Your Current IP"
+msgstr ""
+
+#: includes/class-admin-settings.php:567
+msgid "Whitelisted"
+msgstr ""
+
+#: includes/class-admin-settings.php:579
+msgid "Add my current IP"
+msgstr ""
+
+#. translators: 1: Comma separated list of trusted proxy addresses or ranges, 2: Header name
+#: includes/class-admin-settings.php:589
+#, php-format
+msgid "Trusted proxies: %1$s, header: %2$s"
+msgstr ""
+
+#: includes/class-admin-settings.php:596
+msgid "Add IP to Whitelist"
+msgstr ""
+
+#: includes/class-admin-settings.php:601
+msgid "IP Address or CIDR Range"
+msgstr ""
+
+#: includes/class-admin-settings.php:604
+msgid "A single IP address or a CIDR range, for example 192.168.1.1 or 192.168.1.0/24."
+msgstr ""
+
+#: includes/class-admin-settings.php:608
+msgid "Note (optional)"
+msgstr ""
+
+#: includes/class-admin-settings.php:612
+msgid "Add to Whitelist"
+msgstr ""
+
+#: includes/class-admin-settings.php:615
+#: includes/class-admin-settings.php:623
+msgid "Current Whitelist"
+msgstr ""
+
+#: includes/class-admin-settings.php:618
 msgid "No IPs are currently whitelisted."
 msgstr ""
 
-#: includes/class-admin-settings.php:709
-#: includes/class-admin-settings.php:732
-#: includes/class-admin-settings.php:770
+#: includes/class-admin-settings.php:626
+msgid "IP Address / Range"
+msgstr ""
+
+#: includes/class-admin-settings.php:627
+msgid "Note"
+msgstr ""
+
+#: includes/class-admin-settings.php:636
+msgid "Remove"
+msgstr ""
+
+#: includes/class-admin-settings.php:658
+msgid "Former whitelists of individual sites"
+msgstr ""
+
+#: includes/class-admin-settings.php:659
+msgid "These entries no longer apply, because the whitelist is now network-wide. Add those you still need."
+msgstr ""
+
+#: includes/class-admin-settings.php:723
 msgid "Unauthorized access."
 msgstr ""
 
-#: includes/class-admin-settings.php:814
+#: includes/class-admin-settings.php:770
 msgid "All blocked IPs have been cleared successfully."
 msgstr ""
 
-#: includes/class-admin-settings.php:818
-msgid "IP address added to whitelist successfully."
+#: includes/class-admin-settings.php:783
+msgid "The IP address is no longer blocked."
 msgstr ""
 
-#: includes/class-admin-settings.php:822
-msgid "IP address removed from whitelist successfully."
-msgstr ""
-
-#: includes/class-admin-settings.php:826
-msgid "Invalid IP address or CIDR range."
-msgstr ""
-
-#: includes/class-admin-settings.php:830
+#: includes/class-admin-settings.php:797
 msgid "Please enter an IP address."
 msgstr ""
 
-#. translators: %d: Number of minutes until unblock
-#: includes/class-login-protection.php:181
+#: includes/class-admin-settings.php:801
+msgid "This range covers every address and would switch the protection off."
+msgstr ""
+
+#: includes/class-admin-settings.php:805
+msgid "Invalid IP address or CIDR range."
+msgstr ""
+
+#: includes/class-admin-settings.php:808
+msgid "IP address added to whitelist successfully."
+msgstr ""
+
+#: includes/class-admin-settings.php:819
+msgid "IP address removed from whitelist successfully."
+msgstr ""
+
+#: includes/class-admin-settings.php:858
+msgid "A value is outside the allowed range and was not saved."
+msgstr ""
+
+#: includes/class-admin-settings.php:861
+msgid "Settings saved."
+msgstr ""
+
+#: includes/class-admin-settings.php:879
+msgid "Network slug removed. Sites will use their own settings."
+msgstr ""
+
+#: includes/class-admin-settings.php:892
+msgid "Network slug updated."
+msgstr ""
+
+#. translators: %s: Site name
+#: includes/class-admin-settings.php:911
 #, php-format
-msgid "Too many failed login attempts. Please try again in %d minutes."
+msgid "[%s] Your login URL"
 msgstr ""
 
-#. translators: %d: Number of login attempts remaining
-#: includes/class-login-protection.php:208
-#, php-format
-msgid "%d login attempt remaining."
-msgid_plural "%d login attempts remaining."
-msgstr[0] ""
-msgstr[1] ""
-
-#: includes/class-mask-login.php:307
-msgid "Page not found."
+#: includes/class-admin-settings.php:914
+msgid "You can log in here:"
 msgstr ""
 
-#: includes/class-mask-login.php:308
-msgid "404 Not Found"
+#: includes/class-admin-settings.php:918
+msgid "The login URL has been sent to your e-mail address."
 msgstr ""
 
-#: includes/class-plugin-updater.php:458
-msgid "Security verification failed: the update manifest could not be loaded, so the package cannot be verified."
-msgstr ""
-
-#: includes/class-plugin-updater.php:465
-msgid "Security verification failed: the update manifest contains no SHA-256 checksum, so the package cannot be verified."
-msgstr ""
-
-#. translators: %s: Error message from the failed download
-#: includes/class-plugin-updater.php:476
-#, php-format
-msgid "Download failed: %s"
-msgstr ""
-
-#. translators: 1: expected SHA-256 hash, 2: calculated SHA-256 hash
-#: includes/class-plugin-updater.php:492
-#, php-format
-msgid "Security verification failed: Plugin checksum mismatch. Expected: %1$s, Got: %2$s"
-msgstr ""
-
-#. translators: %s: Minimum required PHP version
-#: jpkcom-hide-login.php:140
-#, php-format
-msgid "JPKCom Hide Login requires PHP %s or higher."
-msgstr ""
-
-#: jpkcom-hide-login.php:144
-#: jpkcom-hide-login.php:159
-msgid "Plugin Deactivated"
-msgstr ""
-
-#. translators: %s: Minimum required WordPress version
-#: jpkcom-hide-login.php:155
-#, php-format
-msgid "JPKCom Hide Login requires WordPress %s or higher."
-msgstr ""
-
-#: jpkcom-hide-login.php:334
-msgid "(network-wide setting active)"
-msgstr ""
-
-#: jpkcom-hide-login.php:340
-msgid "JPKCom Hide Login activated! Your new login URL:"
+#: includes/class-admin-settings.php:921
+msgid "The e-mail could not be sent."
 msgstr ""
 
 #. translators: %d: Number of blocked IPs
-#: jpkcom-hide-login.php:387
+#: includes/class-admin-settings.php:971
 #, php-format
 msgid "%d IP is currently blocked due to multiple failed login attempts."
 msgid_plural "%d IPs are currently blocked due to multiple failed login attempts."
 msgstr[0] ""
 msgstr[1] ""
 
-#: jpkcom-hide-login.php:409
-msgid "JPKCom Hide Login (Network)"
+#: includes/class-admin-settings.php:998
+msgid "JPKCom Hide Login activated! Your new login URL:"
 msgstr ""
 
-#: jpkcom-hide-login.php:410
-msgid "Hide Login (Network)"
+#: includes/class-admin-settings.php:1001
+msgid "(network-wide setting active)"
 msgstr ""
 
-#: jpkcom-hide-login.php:437
-msgid "Network slug removed. Sites will use their own settings."
+#: includes/class-health.php:334
+msgid "Failed logins cannot be assigned to anyone and are not counted: brute force protection is off."
 msgstr ""
 
-#: jpkcom-hide-login.php:445
-msgid "Network slug updated."
+#: includes/class-health.php:335
+msgid "Failed logins from anywhere count against this one address, so a few wrong passwords lock out every visitor at once."
 msgstr ""
 
-#: jpkcom-hide-login.php:456
-msgid "JPKCom Hide Login — Network Settings"
+#. translators: 1: Expected header, 2: Headers found, 3: Constant name
+#: includes/class-health.php:353
+#, php-format
+msgid "Your trusted proxy does not send the header %1$s, but %2$s. If it always overwrites that header, name it in wp-config.php with the constant %3$s."
 msgstr ""
 
-#: jpkcom-hide-login.php:465
-msgid "Network-wide login slug"
+#. translators: %s: Expected header
+#: includes/class-health.php:360
+#, php-format
+msgid "Your trusted proxy does not pass on the address of the visitor in the header %s, so all visitors share one address."
 msgstr ""
 
-#: jpkcom-hide-login.php:478
-msgid "Set a network-wide login slug. Leave empty to let each site use its own slug."
+#. translators: %s: Constant name
+#: includes/class-health.php:363
+#, php-format
+msgid "There is a second proxy in front of your trusted one, so all visitors share its address. Please add it to the constant %s in wp-config.php."
 msgstr ""
 
-#: jpkcom-hide-login.php:484
-msgid "Save Network Settings"
+#: includes/class-health.php:383
+msgid "The site seems to be reached through a reverse proxy, a CDN or a container router that is not declared as trusted, so all visitors share one address."
+msgstr ""
+
+#: includes/class-health.php:404
+msgid "The masking is switched off by JPKCOM_HIDE_LOGIN_DISABLE in wp-config.php: wp-login.php is open to everybody."
+msgstr ""
+
+#: includes/class-health.php:407
+msgid "The web server does not pass the short login URL on to WordPress, probably because the rewrite rules are missing. All login links use the form with a question mark instead. Saving the permalink settings usually repairs the rules."
+msgstr ""
+
+#: includes/class-health.php:408
+msgid "The server could not check the login URL itself. Please open it in a private window before you log out."
+msgstr ""
+
+#: includes/class-health.php:413
+msgid "You are using the default login slug, which is public knowledge. Please choose one of your own."
+msgstr ""
+
+#: includes/class-health.php:417
+msgid "A page or post has the same URL as the login page and cannot be opened. Please change one of them."
+msgstr ""
+
+#: includes/class-health.php:421
+msgid "Only logged-in users may comment on this site. WordPress therefore links to the login page below every post, which tells every visitor its address."
+msgstr ""
+
+#. translators: %s: Whitelist entry
+#: includes/class-health.php:428
+#, php-format
+msgid "The whitelist entry %s covers every address: the plugin protects nothing."
+msgstr ""
+
+#. translators: %s: Whitelist entry
+#: includes/class-health.php:431
+#, php-format
+msgid "The whitelist entry %s covers a very large range. Is that intended?"
+msgstr ""
+
+#: includes/class-health.php:478
+msgid "The login URL answers, wp-login.php is hidden, and failed logins can be assigned to their addresses."
+msgstr ""
+
+#: includes/class-health.php:482
+msgid "The login page is hidden and protected"
+msgstr ""
+
+#: includes/class-health.php:482
+msgid "The protection of the login page needs attention"
+msgstr ""
+
+#: includes/class-health.php:485
+msgid "Security"
+msgstr ""
+
+#: includes/class-health.php:489
+msgid "Open the settings of JPKCom Hide Login"
+msgstr ""
+
+#. translators: %d: Number of login attempts remaining
+#: includes/class-login-protection.php:229
+#, php-format
+msgid "%d login attempt remaining."
+msgid_plural "%d login attempts remaining."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-login-protection.php:350
+msgid "Too many password reset requests. Please try again later."
+msgstr ""
+
+#. translators: 1: Number of failed logins, 2: User name
+#: includes/class-login-protection.php:435
+#, php-format
+msgid "%1$d failed logins for the account \"%2$s\" within a short time. Addresses that fail on this account are now blocked earlier."
+msgstr ""
+
+#. translators: 1: IP address, 2: Number of blocks
+#: includes/class-login-protection.php:532
+#, php-format
+msgid "The address %1$s has been blocked %2$d times within a day."
+msgstr ""
+
+#. translators: %s: Site name
+#: includes/class-login-protection.php:560
+#, php-format
+msgid "[%s] Login protection"
+msgstr ""
+
+#: includes/class-login-protection.php:563
+msgid "You receive at most one such message per hour. You can switch them off in the settings of JPKCom Hide Login."
+msgstr ""
+
+#. translators: %d: Number of minutes until unblock
+#: includes/class-login-protection.php:579
+#, php-format
+msgid "Too many failed login attempts. Please try again in %d minute."
+msgid_plural "Too many failed login attempts. Please try again in %d minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-mask-login.php:608
+msgid "Page not found."
+msgstr ""
+
+#: includes/class-mask-login.php:609
+msgid "404 Not Found"
+msgstr ""
+
+#: includes/class-plugin-updater.php:744
+#: includes/class-plugin-updater.php:1114
+#: includes/class-plugin-updater.php:1149
+msgid "Security verification failed: the update manifest could not be loaded, so the package cannot be verified."
+msgstr ""
+
+#: includes/class-plugin-updater.php:1121
+msgid "Security verification failed: the update manifest contains no SHA-256 checksum, so the package cannot be verified."
+msgstr ""
+
+#. translators: %s: Error message from the failed download
+#: includes/class-plugin-updater.php:1161
+#, php-format
+msgid "Download failed: %s"
+msgstr ""
+
+#. translators: 1: expected SHA-256 hash, 2: calculated SHA-256 hash
+#: includes/class-plugin-updater.php:1226
+#, php-format
+msgid "Security verification failed: Plugin checksum mismatch. Expected: %1$s, Got: %2$s"
+msgstr ""
+
+#: includes/class-slug.php:171
+msgid "Please use letters, digits, hyphens and underscores for the slug."
+msgstr ""
+
+#: includes/class-slug.php:192
+msgid "The slug you have provided cannot be used. Please try a different one."
+msgstr ""
+
+#: includes/class-slug.php:196
+msgid "A site of this network already uses this path. Please choose a different slug."
+msgstr ""
+
+#: includes/class-slug.php:200
+msgid "A page or post already exists with this URL. Please choose a different slug."
+msgstr ""
+
+#. translators: %s: Minimum required PHP version
+#: jpkcom-hide-login.php:142
+#, php-format
+msgid "JPKCom Hide Login requires PHP %s or higher."
+msgstr ""
+
+#: jpkcom-hide-login.php:146
+#: jpkcom-hide-login.php:161
+msgid "Plugin Deactivated"
+msgstr ""
+
+#. translators: %s: Minimum required WordPress version
+#: jpkcom-hide-login.php:157
+#, php-format
+msgid "JPKCom Hide Login requires WordPress %s or higher."
 msgstr ""

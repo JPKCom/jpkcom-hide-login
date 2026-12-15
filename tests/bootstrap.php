@@ -14,16 +14,36 @@ declare(strict_types=1);
 
 define( 'ABSPATH', '/tmp/jpkcom-hide-login-tests/' );
 define( 'JPKCOM_HIDE_LOGIN_DEBUG', false );
+define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.0' );
+define( 'JPKCOM_HIDE_LOGIN_OPTION', 'jpkcom_hide_login_slug' );
+define( 'JPKCOM_HIDE_LOGIN_NETWORK_OPTION', 'jpkcom_hide_login_network_slug' );
+define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', defined( 'DEFAULT_SLUG_TEST' ) ? DEFAULT_SLUG_TEST : 'jpkcom-login' );
+define( 'MINUTE_IN_SECONDS', 60 );
+define( 'HOUR_IN_SECONDS', 3600 );
+define( 'DAY_IN_SECONDS', 86400 );
 
 $GLOBALS['__options']    = [];
 $GLOBALS['__transients'] = [];
 $GLOBALS['__filters']    = [];
 $GLOBALS['__logged_in']  = false;
+$GLOBALS['__caps']       = [];
+$GLOBALS['__actions']    = [];
+$GLOBALS['__removed']    = [];
+$GLOBALS['__mails']      = [];
 
-function sanitize_text_field( $s ) { return is_string( $s ) ? trim( strip_tags( $s ) ) : ''; }
+/** Options every WordPress has. */
+const SITE_OPTIONS = [
+	'home'                => 'https://example.test',
+	'siteurl'             => 'https://example.test',
+	'permalink_structure' => '/%postname%/',
+	'blogname'            => 'Test',
+	'admin_email'         => 'admin@example.test',
+];
+
+function sanitize_text_field( $s ) { $s = (string) $s; return preg_match( '//u', $s ) ? trim( strip_tags( $s ) ) : ''; } // As core: invalid UTF-8 empties the text.
 function wp_unslash( $s ) { return is_string( $s ) ? stripslashes( $s ) : $s; }
 function wp_salt( $scheme = 'auth' ) { return 'test-salt-for-regression-tests'; }
-function get_option( $k, $d = false ) { return $GLOBALS['__options'][ $k ] ?? $d; }
+function get_option( $k, $d = false ) { return $GLOBALS['__options'][ $k ] ?? SITE_OPTIONS[ $k ] ?? $d; }
 function update_option( $k, $v ) { $GLOBALS['__options'][ $k ] = $v; return true; }
 function delete_option( $k ) { unset( $GLOBALS['__options'][ $k ] ); return true; }
 function get_transient( $k ) { return $GLOBALS['__transients'][ $k ] ?? false; }
@@ -34,15 +54,44 @@ function apply_filters( $tag, $val ) { $cb = $GLOBALS['__filters'][ $tag ] ?? nu
 function add_filter( $tag, $cb, $prio = 10, $args = 1 ) { $GLOBALS['__filters'][ $tag ] = $cb; }
 function add_action( $tag, $cb, $prio = 10, $args = 1 ) {}
 function remove_action( $tag, $cb, $prio = 10 ) {}
+function remove_filter( $tag, $cb, $prio = 10 ) { $GLOBALS['__removed'][] = $cb; return true; }
+function do_action( $tag, ...$args ) { $GLOBALS['__actions'][] = [ $tag, ...$args ]; }
+function did_action( $tag ) { return 1; }
+function current_user_can( $cap ) { return in_array( $cap, $GLOBALS['__caps'], true ); }
+function wp_mail( $to, $subject, $message ) { $GLOBALS['__mails'][] = compact( 'to', 'subject', 'message' ); return true; }
+function wp_specialchars_decode( $s, $q = 0 ) { return $s; }
+function untrailingslashit( $s ) { return rtrim( (string) $s, '/' ); }
+function trailingslashit( $s ) { return untrailingslashit( $s ) . '/'; }
+function get_home_url( $id = null, $p = '' ) { return home_url( $p ); }
+function wp_is_recovery_mode() { return false; }
+function wp_validate_user_request_key( $id, $key ) { return 7 === $id && 'valid' === $key ? true : new WP_Error( 'invalid_key' ); }
+function rawurlencode_deep( $a ) { return array_map( 'rawurlencode', $a ); }
+function sanitize_url( $u ) { return $u; }
+function wp_using_ext_object_cache() { return true; }
+function wp_cache_get( $key, $group = '', $force = false ) { $GLOBALS['__forced'][] = [ $key, $group, $force ]; return false; }
+function wp_installing() { return (bool) ( $GLOBALS['__installing'] ?? false ); }
+function wp_doing_cron() { return false; }
+function site_url( $p = '', $s = null ) { return rtrim( get_option( 'siteurl' ), '/' ) . '/' . ltrim( (string) $p, '/' ); }
+function get_user_by( $field, $value ) {
+	foreach ( $GLOBALS['__users'] ?? [] as $u ) {
+		if ( strtolower( 'email' === $field ? $u->user_email : $u->user_login ) === strtolower( (string) $value ) ) { return $u; }
+	}
+	return false;
+}
+function wp_date( $f, $t ) { return gmdate( $f, $t ); }
 function is_multisite() { return false; }
+function get_main_site_id() { return 1; }
 function is_user_logged_in() { return (bool) ( $GLOBALS['__logged_in'] ?? false ); }
-function home_url( $p = '', $s = null ) { return 'https://example.test/' . ltrim( (string) $p, '/' ); }
+function home_url( $p = '', $s = null ) { return rtrim( get_option( 'home' ), '/' ) . ( '' !== (string) $p ? '/' . ltrim( (string) $p, '/' ) : '' ); }
 function network_home_url( $p = '', $s = null ) { return home_url( $p, $s ); }
 function add_query_arg( $args, $url = null ) {
-	if ( is_array( $args ) && null !== $url ) {
-		return $url . ( str_contains( (string) $url, '?' ) ? '&' : '?' ) . http_build_query( $args );
+	// Like core, this does not encode; callers have to.
+	if ( ! is_array( $args ) ) {
+		$args = [ $args => $url ];
+		$url  = func_get_arg( 2 );
 	}
-	return $url ?? $args;
+	$pairs = implode( '&', array_map( static fn( $k, $v ) => "{$k}={$v}", array_keys( $args ), $args ) );
+	return $url . ( str_contains( (string) $url, '?' ) ? '&' : '?' ) . $pairs;
 }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function wp_parse_args( $a ) { parse_str( (string) $a, $o ); return $o; }
@@ -50,7 +99,7 @@ function status_header( $c ) {}
 function nocache_headers() {}
 function esc_html__( $s, $d = null ) { return $s; }
 function __( $s, $d = null ) { return $s; }
-function sanitize_title_with_dashes( $s ) { return strtolower( (string) $s ); }
+function sanitize_title_with_dashes( string $s ) { return trim( preg_replace( '/[^%a-z0-9_-]+/', '', preg_replace( '/\s+/', '-', strtolower( $s ) ) ), '-' ); }
 function class_exists_wc() { return false; }
 function jpkcom_hide_login_log( $message, $level = 'trace' ) {}
 function sanitize_key( $k ) { return strtolower( preg_replace( '/[^a-zA-Z0-9_\-]/', '', (string) $k ) ); }
@@ -67,6 +116,7 @@ class WP_Error {
 	}
 	public function add( $code, $message = '' ) { $this->errors[ $code ][] = $message; }
 	public function get_error_message() { return reset( $this->errors )[0] ?? ''; }
+	public function get_error_codes() { return array_keys( $this->errors ); }
 }
 
 /**
@@ -75,6 +125,25 @@ class WP_Error {
 function wp_die( $message, $title = '', $args = [] ) {
 	throw new RuntimeException( 'wp_die:404' );
 }
+
+/** Just enough of WP_User for clear_login_attempts(). */
+class WP_User {
+	public function __construct( public string $user_login = '', public string $user_email = '', public int $ID = 1 ) {}
+}
+
+/** Forget everything a test has stored. */
+function reset_state( array $server = [], array $options = [] ): void {
+	$GLOBALS['__options']    = $options;
+	$GLOBALS['__transients'] = $GLOBALS['__filters'] = $GLOBALS['__caps'] = $GLOBALS['__actions'] = $GLOBALS['__removed'] = $GLOBALS['__mails'] = [];
+	$GLOBALS['__logged_in']  = false;
+	$GLOBALS['__users']      = [];
+	$GLOBALS['__installing'] = false;
+	$_GET                    = $_POST = $_REQUEST = [];
+	$_SERVER                 = $server + [ 'REMOTE_ADDR' => '203.0.113.9', 'REQUEST_URI' => '/', 'SCRIPT_NAME' => '/index.php', 'REQUEST_METHOD' => 'GET' ];
+}
+
+require_once __DIR__ . '/../includes/class-settings.php';
+require_once __DIR__ . '/../includes/class-slug.php';
 
 // --- tiny assertion harness -------------------------------------------------
 
