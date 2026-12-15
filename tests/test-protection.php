@@ -197,7 +197,10 @@ foreach ( [ '<!--x>', "\xff", '<x', 'foo' ] as $junk ) {
 section( 'Addresses that stand for many visitors' );
 reset_state( [ 'REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '9.9.9.9, 172.70.1.1', 'HTTP_CF_CONNECTING_IP' => '9.9.9.9' ] );
 add_filter( 'jpkcom_hide_login_trusted_proxies', fn() => [ '10.0.0.1' ] );
-chk( 'a Cloudflare server in front of the declared proxy is recognised', '172.70.1.1' === $ipm->get_current_ip() && $ipm->hides_other_visitor( '172.70.1.1' ) );
+chk( 'a Cloudflare server in front of the declared proxy is recognised', '172.70.1.1' === $ipm->get_current_ip() && $ipm->is_shared_address( '172.70.1.1' ) );
+reset_state( [ 'REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '8.8.8.8', 'HTTP_CF_CONNECTING_IP' => '9.9.9.9' ] );
+add_filter( 'jpkcom_hide_login_trusted_proxies', fn() => [ '10.0.0.1' ] );
+chk( 'behind a declared proxy a forged header changes nothing', ! $ipm->hides_other_visitor( '8.8.8.8' ) );
 foreach ( [ '172.70.1.1' => true, '2606:4700::1' => true, '192.168.1.1' => true, '8.8.8.8' => false ] as $address => $many ) {
 	chk( "{$address} " . ( $many ? 'may stand' : 'does not stand' ) . ' for many visitors', $many === $ipm->is_shared_address( $address ) );
 }

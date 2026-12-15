@@ -246,15 +246,16 @@ class JPKCom_Hide_Login_IP_Manager {
 	 * @return bool
 	 */
 	public function hides_other_visitor( string $ip ): bool {
-		$cloudflare = $this->get_stated_addresses( 'CF-Connecting-IP' );
-
-		// Also true behind a declared proxy, if Cloudflare in front of it is not.
-		if ( [] !== $cloudflare ) {
-			return $cloudflare[0] !== $ip;
-		}
-
+		// The visitor may have sent the header. An undeclared Cloudflare server in
+		// front of the declared proxy is recognised by is_shared_address().
 		if ( $this->is_from_trusted_proxy() ) {
 			return false;
+		}
+
+		$cloudflare = $this->get_stated_addresses( 'CF-Connecting-IP' );
+
+		if ( [] !== $cloudflare ) {
+			return $cloudflare[0] !== $ip;
 		}
 
 		$real = $this->get_stated_addresses( 'X-Real-IP' );
