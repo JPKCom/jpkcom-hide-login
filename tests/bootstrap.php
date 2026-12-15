@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 define( 'ABSPATH', '/tmp/jpkcom-hide-login-tests/' );
 define( 'JPKCOM_HIDE_LOGIN_DEBUG', false );
-define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.0' );
+define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.1' );
 define( 'JPKCOM_HIDE_LOGIN_OPTION', 'jpkcom_hide_login_slug' );
 define( 'JPKCOM_HIDE_LOGIN_NETWORK_OPTION', 'jpkcom_hide_login_network_slug' );
 define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', defined( 'DEFAULT_SLUG_TEST' ) ? DEFAULT_SLUG_TEST : 'jpkcom-login' );
@@ -57,6 +57,11 @@ function remove_action( $tag, $cb, $prio = 10 ) {}
 function remove_filter( $tag, $cb, $prio = 10 ) { $GLOBALS['__removed'][] = $cb; return true; }
 function do_action( $tag, ...$args ) { $GLOBALS['__actions'][] = [ $tag, ...$args ]; }
 function did_action( $tag ) { return 1; }
+function doing_filter( $tag ) { return in_array( $tag, $GLOBALS['__doing'] ?? [], true ); }
+function is_main_site() { return true; }
+function wp_get_schedule( $hook ) { return $GLOBALS['__cron'][ $hook ] ?? false; }
+function wp_clear_scheduled_hook( $hook ) { unset( $GLOBALS['__cron'][ $hook ] ); return 1; }
+function wp_schedule_event( $time, $schedule, $hook ) { $GLOBALS['__cron'][ $hook ] = $schedule; return true; }
 function current_user_can( $cap ) { return in_array( $cap, $GLOBALS['__caps'], true ); }
 function wp_mail( $to, $subject, $message ) { $GLOBALS['__mails'][] = compact( 'to', 'subject', 'message' ); return true; }
 function wp_specialchars_decode( $s, $q = 0 ) { return $s; }
@@ -78,6 +83,7 @@ function get_user_by( $field, $value ) {
 	}
 	return false;
 }
+function is_email( $s ) { return str_contains( (string) $s, '@' ) ? $s : false; }
 function wp_date( $f, $t ) { return gmdate( $f, $t ); }
 function is_multisite() { return false; }
 function get_main_site_id() { return 1; }
@@ -111,12 +117,13 @@ function is_wp_error( $t ) { return $t instanceof WP_Error; }
  */
 class WP_Error {
 	public array $errors = [];
-	public function __construct( $code = '', $message = '' ) {
+	public function __construct( $code = '', $message = '', public mixed $data = null ) {
 		if ( '' !== $code ) { $this->errors[ $code ][] = $message; }
 	}
 	public function add( $code, $message = '' ) { $this->errors[ $code ][] = $message; }
 	public function get_error_message() { return reset( $this->errors )[0] ?? ''; }
 	public function get_error_codes() { return array_keys( $this->errors ); }
+	public function get_error_code() { return array_key_first( $this->errors ) ?? ''; }
 }
 
 /**
@@ -138,6 +145,7 @@ function reset_state( array $server = [], array $options = [] ): void {
 	$GLOBALS['__logged_in']  = false;
 	$GLOBALS['__users']      = [];
 	$GLOBALS['__installing'] = false;
+	$GLOBALS['__doing']      = $GLOBALS['__cron'] = [];
 	$_GET                    = $_POST = $_REQUEST = [];
 	$_SERVER                 = $server + [ 'REMOTE_ADDR' => '203.0.113.9', 'REQUEST_URI' => '/', 'SCRIPT_NAME' => '/index.php', 'REQUEST_METHOD' => 'GET' ];
 }

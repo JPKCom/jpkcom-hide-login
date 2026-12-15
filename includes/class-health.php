@@ -388,6 +388,34 @@ class JPKCom_Hide_Login_Health {
 	}
 
 	/**
+	 * Hint at a proxy that gives itself away only by X-Forwarded-For.
+	 *
+	 * Anybody can send that header, and the proxy of a company or a mobile
+	 * network does. So this is a question to the owner, not a warning.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @return string Empty if there is nothing to ask.
+	 */
+	public function forwarding_hint(): string {
+		$ip     = $this->ip_manager->get_current_ip();
+		$chain  = $this->ip_manager->get_stated_addresses( 'X-Forwarded-For' );
+		$others = array_filter( $chain, fn( string $entry ): bool => ! $this->ip_manager->looks_like_proxy_address( $entry ) );
+		$stated = [ ...$chain, ...$this->ip_manager->get_stated_addresses( 'X-Real-IP' ), ...$this->ip_manager->get_stated_addresses( 'CF-Connecting-IP' ) ];
+
+		if ( [] === $others || in_array( $ip, $stated, true ) || $this->ip_manager->is_from_trusted_proxy() || null !== $this->client_problem() ) {
+			return '';
+		}
+
+		return sprintf(
+			/* translators: 1: IP address, 2: Constant name */
+			__( 'Your request names another address than %1$s in the header X-Forwarded-For. If %1$s is not your own address but that of a proxy or CDN in front of this site, all visitors share it: please declare it with the constant %2$s in wp-config.php. If it is your own, everything is fine.', 'jpkcom-hide-login' ),
+			$ip,
+			'JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES'
+		);
+	}
+
+	/**
 	 * Everything about the configuration the owner should know.
 	 *
 	 * @return array<int, array{id: string, level: string, text: string}> Level: 'error', 'warning' or 'info'.
@@ -437,6 +465,12 @@ class JPKCom_Hide_Login_Health {
 
 			if ( null !== $client ) {
 				$add( $client['id'], $client['off'] ? 'error' : 'warning', $client['text'] );
+			}
+
+			$hint = $this->forwarding_hint();
+
+			if ( '' !== $hint ) {
+				$add( 'forwarded', 'info', $hint );
 			}
 		}
 

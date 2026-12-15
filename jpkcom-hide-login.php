@@ -3,7 +3,7 @@
 Plugin Name: JPKCom Hide Login
 Plugin URI: https://github.com/JPKCom/jpkcom-hide-login
 Description: Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.
-Version: 1.3.0
+Version: 1.3.1
 Author: Jean Pierre Kolb <jpk@jpkc.com>
 Author URI: https://www.jpkc.com/
 Contributors: JPKCom
@@ -12,7 +12,7 @@ Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.3
 Network: true
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: jpkcom-hide-login
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Plugin Constants
  */
 if ( ! defined( 'JPKCOM_HIDE_LOGIN_VERSION' ) ) {
-	define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.0' );
+	define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.1' );
 }
 
 if ( ! defined( 'JPKCOM_HIDE_LOGIN_OPTION' ) ) {
@@ -186,9 +186,7 @@ register_activation_hook( __FILE__, static function (): void {
 	delete_option( 'jpkcom_hide_login_notice_shown' );
 	delete_site_option( 'jpkcom_hide_login_network_notice_shown' );
 
-	if ( ! wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' ) ) {
-		wp_schedule_event( time(), 'daily', 'jpkcom_hide_login_cleanup_attempts' );
-	}
+	JPKCom_Hide_Login_Login_Protection::schedule_cleanup();
 } );
 
 /**
@@ -215,11 +213,7 @@ register_deactivation_hook( __FILE__, static function ( mixed $network_wide = fa
  *
  * On Multisite the data is network-wide, so the main site cleans up for all.
  */
-add_action( 'admin_init', static function (): void {
-	if ( is_main_site() && ! wp_next_scheduled( 'jpkcom_hide_login_cleanup_attempts' ) ) {
-		wp_schedule_event( time(), 'daily', 'jpkcom_hide_login_cleanup_attempts' );
-	}
-} );
+add_action( 'admin_init', [ 'JPKCom_Hide_Login_Login_Protection', 'schedule_cleanup' ] );
 
 /**
  * Initialize Plugin Updater

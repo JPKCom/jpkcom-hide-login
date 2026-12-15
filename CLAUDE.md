@@ -71,13 +71,19 @@ Every item was a real defect. `tests/integration/run.php` covers them with a rea
 - **Loopback is exempt only for direct requests.** Behind an undeclared proxy on the same machine every visitor arrives from `127.0.0.1`: not exempt, but not counted either, since a block would hit everybody. The settings page says so.
 - **Read counters and blocks with `Settings::get_temp()` only.** It bypasses core's per-request cache of missing options; with it, parallel guesses did not see the block another one had just caused, and one burst escalated to a day.
 - **A trusted proxy that sends only an undeclared header makes the address `unknown`**, so nothing is counted. Falling back to the proxy's address locked everybody out with the automatic update.
-- **Some addresses stand for many visitors** (`is_shared_address()`: non-public ones and Cloudflare's): 60 seconds window unless the owner chose one, no escalation, no stricter account limit. `hides_other_visitor()` goes by forgeable headers, so it only suppresses the escalation.
+- **Some addresses stand for many visitors** (`is_shared_address()`: non-public ones and Cloudflare's): 60 seconds window unless the owner chose one, no escalation, no stricter account limit. `hides_other_visitor()` goes by forgeable headers, so it only suppresses the escalation and the limits on application passwords at the REST API (142 bits, not guessable), never the block at the login page.
 - **Never run forwarding headers through `sanitize_text_field()`.** A stray `<!--` or an invalid byte sent by the visitor empties the text, the address appended by the proxy with it, and counting is off.
 - **Windows start with the first failure and are never extended**, for addresses and accounts. Background noise otherwise adds up for ever.
 - **No `mb_*` without a fallback**; WordPress runs without mbstring.
 - **A block must not renew itself.** Refused attempts fire `wp_login_failed` as well; they are not counted.
 - **Successful logins clear only the failures of that account.** Clearing the counter lets anyone with an account guess without limit.
 - **Never lock an account**, that would let strangers lock out the owner. An attacked account only lowers the limit per address.
+- **Application passwords at the REST API never reach `authenticate` or `wp_login_failed`.** `check_rest_authentication()` counts them on `rest_authentication_errors` at 95, into `tried_…`, and refuses only application passwords. **Never let that close the login page:** any website can make a visitor's browser send such requests (core allows the `Authorization` header cross-origin), and colleagues with a directory password each would lock each other out.
+- **Count only `incorrect_password`, and the first one per account is free.** Browsers send a directory password with every request; other plugins check Basic credentials of their own later, in `permission_callback`.
+- **Core mostly goes on as anonymous after a wrong application password.** Keep it that way for refused addresses too, or sites behind a directory password lose their REST answers.
+- **Do not translate, or ask for the current user, inside `determine_current_user`.** With `?_locale=user` loading the translations asks for the user, and that never ends: a fatal error, and only for the right password.
+- **Never tell a right password from a wrong one while an address is refused**, neither by status nor by text, whatever the error code.
+- **`forwarding_hint()` is an `info`, not a problem of `client_problem()`.** It goes by a header that anybody can send.
 - **Enforce the block on `authenticate` at 30**, after core's checks. Priority 1 only saves the password hashing; enforcing there would widen the window for parallel guesses.
 - **Keys are salted HMACs** (`hash_hmac( 'sha256', …, wp_salt( 'auth' ) )`). Counters contain neither address nor user name; a block stores the plain address on purpose for the admin screen, so do not call it anonymised.
 
@@ -142,8 +148,8 @@ The unit tests stub WordPress. Leaks and lock-outs that core causes only show up
 Bump the version everywhere (header `Version:` and `Stable tag:`, `JPKCOM_HIDE_LOGIN_VERSION`, and `README.md` incl. a new changelog block — this plugin has no `phpdoc.xml`; `.github/check-versions.sh` verifies all six places, in CI and against the tag), commit, then push a `v*` tag. That tag push is the only trigger, and `.github/workflows/release.yml` creates the GitHub release itself:
 
 ```bash
-git tag -a v1.3.0 -m "Release version 1.3.0"
-git push origin v1.3.0
+git tag -a v1.3.1 -m "Release version 1.3.1"
+git push origin v1.3.1
 ```
 
 Pipeline: all of `ci.yml` (called via `workflow_call`; nothing is built if it fails) → tag/version check → README metadata via Pandoc → slug-named ZIP (excludes `.git`, `.github`, `CLAUDE.md`, `tests`, `tools`, `docs`, build artefacts) → SHA256 → provenance attestation (`continue-on-error`, the updater does not use it) → upload ZIP + `.sha256` → `plugin_jpkcom-hide-login.json` manifest → deploy to `gh-pages`. Unlike the other JPKCom plugins this repo has no phpDocumentor step. ZIP and manifest must come from the same run, since the manifest's `checksum_sha256` is what the updater verifies. In `README.md`, do not start a line with `**Something:**` outside the header block: the pipeline reads such lines as metadata and writes them into JSON unescaped.

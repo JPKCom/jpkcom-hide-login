@@ -636,6 +636,22 @@ class JPKCom_Hide_Login_IP_Manager {
 	}
 
 	/**
+	 * Drop expired blocks from the list, which lives as long as its longest block.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @return void
+	 */
+	public function prune_index(): void {
+		$stored  = JPKCom_Hide_Login_Settings::get_temp( 'block_index' );
+		$current = $this->get_blocked_ips();
+
+		if ( is_array( $stored ) && count( $stored ) !== count( $current ) ) {
+			$this->save_index( $current );
+		}
+	}
+
+	/**
 	 * Store the list of blocked IPs.
 	 *
 	 * @param array $index Blocks by hash.

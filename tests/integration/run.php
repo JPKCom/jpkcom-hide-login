@@ -67,8 +67,10 @@ final class Site {
 	public function exec( string $bash ): string {
 		return sh( [ 'docker', 'exec', 'jpkcom-hide-login-lab-web', 'bash', '-c', 'cd "$(cat /sites/.' . $this->name . '.path)" && ' . $bash ] );
 	}
-	/** A fresh public client address. */
+	/** A fresh client address. From a range for examples, so the plugin takes it for a proxy that stands for many. */
 	public static function ip(): string { return '198.51.100.' . self::$ip++; }
+	/** A fresh client address the plugin takes for a single visitor. */
+	public static function single_ip(): string { return '8.8.4.' . self::$ip++; }
 
 	/** @return array{status:int,location:string,head:string,body:string} */
 	public function get( string $path, array $args = [], ?string $ip = null ): array {
@@ -334,6 +336,76 @@ function test_single(): void {
 	chk( 'a burst of parallel guesses is one block of ten minutes', [] === array_filter( $burst, fn( $ip ) => ! str_contains( $levels, "{$ip}=1;" ) ), $levels );
 	$s->wp( 'option', 'update', 'jpkcom_hide_login_xmlrpc_app_passwords_only', '1' );
 	chk( 'XML-RPC can be limited to application passwords', ! str_contains( $s->get( '/xmlrpc.php', [ '-d', $x( 'pw-admin' ) ], Site::ip() )['body'], 'isAdmin' ) );
+
+	section( 'Application passwords at the REST API' );
+	$s->mu( 'apppass.php', "add_filter( 'wp_is_application_passwords_available', '__return_true' );" );
+	$pw   = $s->wp( 'user', 'application-password', 'create', 'admin', 'test', '--porcelain' );
+	$rest = static fn( string $user, string $pass, string $ip, string $path = '/wp-json/wp/v2/users/me' ) => $s->get( $path, [ '-u', "{$user}:{$pass}" ], $ip );
+	$ip   = Site::single_ip();
+	$r    = $rest( 'admin', $pw, $ip );
+	chk( 'the right one works', 200 === $r['status'], brief( $r ) );
+	for ( $i = 0; $i < 12; $i++ ) {
+		$r = $rest( 'staging', 'directory-password', $ip, '/wp-json/wp/v2/posts' );
+	}
+	chk( 'a directory password sent with every request blocks nobody', 200 === $r['status'] && 200 === $rest( 'admin', $pw, $ip )['status'] && 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'], brief( $r ) );
+	$ip = Site::single_ip();
+	for ( $i = 0; $i < 8; $i++ ) {
+		$s->wp( 'user', 'create', "rest{$i}", "rest{$i}@example.com" );
+		$rest( "rest{$i}", "directory-{$i}", $ip, '/wp-json/wp/v2/posts' );
+		$rest( "nobody{$i}", "directory-{$i}", $ip, '/wp-json/wp/v2/posts' );
+	}
+	chk( 'nor do colleagues who each have their own', 200 === $rest( 'admin', $pw, $ip )['status'] );
+	$ip = Site::single_ip();
+	for ( $i = 0; $i < 7; $i++ ) {
+		$r = $rest( 'admin', "guess-{$i}", $ip );
+	}
+	$good = $rest( 'admin', $pw, $ip );
+	chk( 'after too many guesses the right one is refused, in the same words', 401 === $r['status'] && $good['status'] === $r['status'] && $good['body'] === $r['body'], brief( $good ) );
+	chk( 'public content stays available, with a directory password or without', 200 === $s->get( '/wp-json/wp/v2/posts', [], $ip )['status'] && 200 === $rest( 'staging', 'directory-password', $ip, '/wp-json/wp/v2/posts' )['status'] );
+	// Core then asks for the language of the user while it determines the user.
+	$local = static fn( string $pass ) => $s->get( '/wp-json/wp/v2/users/me?_locale=user', [ '-u', "admin:{$pass}", '-H', 'Accept: application/json' ], $ip );
+	$good  = $local( $pw );
+	$bad   = $local( 'guess-y' );
+	chk( 'also where WordPress asks for the language of the user', 401 === $good['status'] && $good['body'] === $bad['body'], brief( $good ) );
+	$s->mu( 'early.php', "add_filter( 'rest_authentication_errors', function ( \$e ) { is_user_logged_in(); return \$e; }, 5 ); add_action( 'wp_authenticate_application_password_errors', function ( \$e ) { \$e->add( 'policy', 'No.' ); }, 5 );" );
+	$bad  = $rest( 'admin', 'guess-x', $ip );
+	$good = $rest( 'admin', $pw, $ip );
+	chk( 'where WordPress reports the refusal, both say blocked, even if a plugin refuses too', 429 === $bad['status'] && str_contains( $bad['body'], 'jpkcom_hide_login_blocked' ) && $good['body'] === $bad['body'] && $good['status'] === $bad['status'], brief( $bad ) . ' / ' . brief( $good ) );
+	$s->mu( 'early.php', '' );
+	chk( 'the login page stays open for that address', 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
+	chk( 'another address is not affected', 200 === $rest( 'admin', $pw, Site::single_ip() )['status'] );
+	$s->wp( 'jpkcom-hide-login', 'blocked', 'remove', $ip );
+	chk( 'blocked remove lifts it', 200 === $rest( 'admin', $pw, $ip )['status'] );
+	$ip = Site::single_ip();
+	for ( $i = 10; $i < 17; $i++ ) {
+		$rest( "admin%{$i}", "guess-{$i}", $ip );
+	}
+	chk( 'spellings of one user name are no way round', 401 === $rest( 'admin', $pw, $ip )['status'] );
+	// Reading an expired transient deletes it, in the middle of determining the user.
+	$s->mu( 'log.php', "add_action( 'delete_option', function () { wp_get_current_user(); } );" );
+	$s->eval( "global \$wpdb; \$wpdb->query( \"UPDATE {\$wpdb->options} SET option_value = 1 WHERE option_name LIKE '\\_transient\\_timeout\\_jpkcom\\_hide\\_login\\_tried%'\" );" );
+	$r = $rest( 'admin', $pw, $ip );
+	chk( 'a plugin may ask for the user when an option is deleted', 200 === $r['status'], brief( $r ) );
+	$s->mu( 'log.php', '' );
+	$ip = Site::single_ip();
+	for ( $i = 0; $i < 5; $i++ ) {
+		$s->login( $L, 'admin', 'wrong', $ip );
+	}
+	chk( 'an address blocked at the login page cannot use one either', 401 === $rest( 'admin', $pw, $ip )['status'] );
+	// A plugin that accepts the real password at the REST API, as "Basic Auth" does.
+	$s->mu( 'basic.php', "add_filter( 'determine_current_user', function ( \$u ) { if ( \$u || ! isset( \$_SERVER['PHP_AUTH_USER'] ) || ! defined( 'REST_REQUEST' ) ) { return \$u; } \$x = get_user_by( 'login', \$_SERVER['PHP_AUTH_USER'] ); return \$x && 'real-' . \$x->user_login === \$_SERVER['PHP_AUTH_PW'] ? \$x->ID : \$u; }, 25 ); add_filter( 'rest_authentication_errors', fn( \$e ) => is_user_logged_in() ? true : \$e, 5 );" );
+	$ip = Site::single_ip();
+	for ( $i = 0; $i < 8; $i++ ) {
+		$r = $rest( "rest{$i}", "real-rest{$i}", $ip );
+	}
+	$s->mu( 'basic.php', '' );
+	chk( 'people who log in through another plugin are not refused', 200 === $r['status'] && 200 === $rest( 'admin', $pw, $ip )['status'], brief( $r ) );
+
+	section( 'Cleaning up' );
+	$s->eval( "wp_clear_scheduled_hook( 'delete_expired_transients' ); wp_clear_scheduled_hook( 'jpkcom_hide_login_cleanup_attempts' ); wp_schedule_event( time() - 5, 'daily', 'jpkcom_hide_login_cleanup_attempts' ); set_transient( 'jpkcom_hide_login_block_0_old', [ 'ip' => '198.51.100.250' ], 600 ); update_option( '_transient_timeout_jpkcom_hide_login_block_0_old', time() - 5 );" );
+	$s->get( '/wp-cron.php?doing_wp_cron' );
+	chk( 'an expired block is deleted', '0' === $s->wp( 'db', 'query', "SELECT COUNT(*) FROM wp_options WHERE option_value LIKE '%198.51.100.250%'", '--skip-column-names' ) );
+	chk( 'and the event of 1.3.0 becomes hourly without a visit to the dashboard', 'hourly' === $s->eval( "echo wp_get_schedule( 'jpkcom_hide_login_cleanup_attempts' );" ) );
 	$s->mails();
 	$ip = Site::ip();
 	for ( $i = 0; $i < 8; $i++ ) {
@@ -355,6 +427,10 @@ function test_single(): void {
 	$save( '800' );
 	$save( '900' );
 	chk( 'but one that has been changed before', '900' === $s->wp( 'option', 'get', 'jpkcom_hide_login_attempt_window' ) );
+
+	$page = static fn( string $forwarded ) => $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ], $forwarded )['body'];
+	chk( 'the settings page hints at a proxy that only sends X-Forwarded-For', str_contains( $page( '8.8.8.8, 9.9.9.9' ), 'another address than 9.9.9.9' ) );
+	chk( 'but not to a direct visitor', ! str_contains( $page( '9.9.9.9' ), 'another address than' ) );
 
 	section( 'Slug validation and self-test' );
 	$s->wp( 'post', 'create', '--post_type=page', '--post_title=Kontakt', '--post_name=kontakt', '--post_status=publish' );

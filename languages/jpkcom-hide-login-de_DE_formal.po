@@ -6,16 +6,16 @@ msgstr ""
 "Language-Team: German (Formal)\n"
 "Last-Translator: Jean Pierre Kolb <jpk@jpkc.com>\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-15T17:30:20+00:00\n"
+"PO-Revision-Date: 2026-12-15T19:16:59+00:00\n"
 "POT-Creation-Date: 2026-12-15T12:00:00+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"Project-Id-Version: JPKCom Hide Login 1.3.0\n"
+"Project-Id-Version: JPKCom Hide Login 1.3.1\n"
 "Report-Msgid-Bugs-To: https://github.com/JPKCom/jpkcom-hide-login/issues\n"
 "X-Generator: JPKCom Hide Login\n"
 
 #. Plugin Name of the plugin
 #: jpkcom-hide-login.php:3
-#: includes/class-health.php:456
+#: includes/class-health.php:490
 msgid "JPKCom Hide Login"
 msgstr "JPKCom Hide Login"
 
@@ -465,98 +465,104 @@ msgstr "Vor Ihrem vertrauenswürdigen Proxy steht ein zweiter, deshalb teilen si
 msgid "The site seems to be reached through a reverse proxy, a CDN or a container router that is not declared as trusted, so all visitors share one address."
 msgstr "Die Website wird anscheinend über einen Reverse-Proxy, ein CDN oder einen Container-Router erreicht, der nicht als vertrauenswürdig eingetragen ist. Deshalb teilen sich alle Besucher eine Adresse."
 
-#: includes/class-health.php:404
+#. translators: 1: IP address, 2: Constant name
+#: includes/class-health.php:412
+#, php-format
+msgid "Your request names another address than %1$s in the header X-Forwarded-For. If %1$s is not your own address but that of a proxy or CDN in front of this site, all visitors share it: please declare it with the constant %2$s in wp-config.php. If it is your own, everything is fine."
+msgstr "Ihre Anfrage nennt im Header X-Forwarded-For eine andere Adresse als %1$s. Ist %1$s nicht Ihre eigene Adresse, sondern die eines Proxys oder CDNs vor dieser Website, teilen sich alle Besucher diese Adresse: Tragen Sie sie dann in der wp-config.php mit der Konstante %2$s ein. Ist es Ihre eigene, ist alles in Ordnung."
+
+#: includes/class-health.php:432
 msgid "The masking is switched off by JPKCOM_HIDE_LOGIN_DISABLE in wp-config.php: wp-login.php is open to everybody."
 msgstr "Das Verstecken ist durch JPKCOM_HIDE_LOGIN_DISABLE in der wp-config.php abgeschaltet: wp-login.php ist für alle offen."
 
-#: includes/class-health.php:407
+#: includes/class-health.php:435
 msgid "The web server does not pass the short login URL on to WordPress, probably because the rewrite rules are missing. All login links use the form with a question mark instead. Saving the permalink settings usually repairs the rules."
 msgstr "Der Webserver reicht die kurze Login-URL nicht an WordPress weiter, vermutlich fehlen die Rewrite-Regeln. Alle Login-Links verwenden stattdessen die Form mit Fragezeichen. Das Speichern der Permalink-Einstellungen repariert die Regeln meist."
 
-#: includes/class-health.php:408
+#: includes/class-health.php:436
 msgid "The server could not check the login URL itself. Please open it in a private window before you log out."
 msgstr "Der Server konnte die Login-URL nicht selbst prüfen. Bitte öffnen Sie sie in einem privaten Fenster, bevor Sie sich abmelden."
 
-#: includes/class-health.php:413
+#: includes/class-health.php:441
 msgid "You are using the default login slug, which is public knowledge. Please choose one of your own."
 msgstr "Sie verwenden den Standard-Slug, und der ist öffentlich bekannt. Bitte wählen Sie einen eigenen."
 
-#: includes/class-health.php:417
+#: includes/class-health.php:445
 msgid "A page or post has the same URL as the login page and cannot be opened. Please change one of them."
 msgstr "Eine Seite oder ein Beitrag hat dieselbe URL wie die Login-Seite und lässt sich nicht öffnen. Bitte ändern Sie eine der beiden."
 
-#: includes/class-health.php:421
+#: includes/class-health.php:449
 msgid "Only logged-in users may comment on this site. WordPress therefore links to the login page below every post, which tells every visitor its address."
 msgstr "Auf dieser Website dürfen nur angemeldete Benutzer kommentieren. WordPress verlinkt deshalb unter jedem Beitrag die Login-Seite und verrät so jedem Besucher ihre Adresse."
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:428
+#: includes/class-health.php:456
 #, php-format
 msgid "The whitelist entry %s covers every address: the plugin protects nothing."
 msgstr "Der Whitelist-Eintrag %s umfasst jede Adresse: Das Plugin schützt nichts."
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:431
+#: includes/class-health.php:459
 #, php-format
 msgid "The whitelist entry %s covers a very large range. Is that intended?"
 msgstr "Der Whitelist-Eintrag %s umfasst einen sehr großen Bereich. Ist das beabsichtigt?"
 
-#: includes/class-health.php:478
+#: includes/class-health.php:512
 msgid "The login URL answers, wp-login.php is hidden, and failed logins can be assigned to their addresses."
 msgstr "Die Login-URL antwortet, wp-login.php ist versteckt, und fehlgeschlagene Anmeldungen lassen sich ihren Adressen zuordnen."
 
-#: includes/class-health.php:482
+#: includes/class-health.php:516
 msgid "The login page is hidden and protected"
 msgstr "Die Login-Seite ist versteckt und geschützt"
 
-#: includes/class-health.php:482
+#: includes/class-health.php:516
 msgid "The protection of the login page needs attention"
 msgstr "Der Schutz der Login-Seite braucht Aufmerksamkeit"
 
-#: includes/class-health.php:485
+#: includes/class-health.php:519
 msgid "Security"
 msgstr "Sicherheit"
 
-#: includes/class-health.php:489
+#: includes/class-health.php:523
 msgid "Open the settings of JPKCom Hide Login"
 msgstr "Einstellungen von JPKCom Hide Login öffnen"
 
 #. translators: %d: Number of login attempts remaining
-#: includes/class-login-protection.php:229
+#: includes/class-login-protection.php:263
 #, php-format
 msgid "%d login attempt remaining."
 msgid_plural "%d login attempts remaining."
 msgstr[0] "%d Login-Versuch verbleibend."
 msgstr[1] "%d Login-Versuche verbleibend."
 
-#: includes/class-login-protection.php:350
+#: includes/class-login-protection.php:602
 msgid "Too many password reset requests. Please try again later."
 msgstr "Zu viele Anfragen zum Zurücksetzen des Passworts. Bitte versuchen Sie es später erneut."
 
 #. translators: 1: Number of failed logins, 2: User name
-#: includes/class-login-protection.php:435
+#: includes/class-login-protection.php:691
 #, php-format
 msgid "%1$d failed logins for the account \"%2$s\" within a short time. Addresses that fail on this account are now blocked earlier."
 msgstr "%1$d fehlgeschlagene Anmeldungen für das Konto „%2$s“ in kurzer Zeit. Adressen, die an diesem Konto scheitern, werden jetzt früher gesperrt."
 
 #. translators: 1: IP address, 2: Number of blocks
-#: includes/class-login-protection.php:532
+#: includes/class-login-protection.php:788
 #, php-format
 msgid "The address %1$s has been blocked %2$d times within a day."
 msgstr "Die Adresse %1$s wurde innerhalb eines Tages %2$d-mal gesperrt."
 
 #. translators: %s: Site name
-#: includes/class-login-protection.php:560
+#: includes/class-login-protection.php:816
 #, php-format
 msgid "[%s] Login protection"
 msgstr "[%s] Login-Schutz"
 
-#: includes/class-login-protection.php:563
+#: includes/class-login-protection.php:819
 msgid "You receive at most one such message per hour. You can switch them off in the settings of JPKCom Hide Login."
 msgstr "Sie erhalten höchstens eine solche Nachricht pro Stunde. Abschalten können Sie sie in den Einstellungen von JPKCom Hide Login."
 
 #. translators: %d: Number of minutes until unblock
-#: includes/class-login-protection.php:579
+#: includes/class-login-protection.php:835
 #, php-format
 msgid "Too many failed login attempts. Please try again in %d minute."
 msgid_plural "Too many failed login attempts. Please try again in %d minutes."

@@ -289,6 +289,166 @@ chk( 'for other accounts nothing changes', ! $ipm->is_ip_blocked( '8.8.9.2' ) );
 $_SERVER['REMOTE_ADDR'] = '8.8.9.3';
 chk( 'the account itself is never locked', 'ok' === $prot->check_login_attempts( 'ok', 'admin' ) );
 
+section( 'Application passwords at the REST API' );
+/** Send Basic credentials to the REST API; the error the client gets, or the result so far. */
+function rest_as( string $ip, string $user, string $pass, string $code = 'incorrect_password', mixed $result = null ): mixed {
+	global $prot;
+	$_SERVER = [ 'REMOTE_ADDR' => $ip, 'PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => $pass ] + $_SERVER;
+	$GLOBALS['__doing'] = [ 'rest_authentication_errors', 'determine_current_user' ];
+	$error              = new WP_Error( $code, 'nope' );
+	$prot->remember_app_password_failure( $error );
+	$GLOBALS['__doing'] = [ 'rest_authentication_errors' ];
+	return $prot->check_rest_authentication( $result ?? $error );
+}
+/** Error code of a REST answer. */
+function code( mixed $r ): string { return is_wp_error( $r ) ? $r->get_error_code() : ''; }
+
+/** What core does with the right password: the error code if it is refused. */
+function right_password( string $ip ): string {
+	global $prot;
+	$_SERVER['REMOTE_ADDR'] = $ip;
+	$GLOBALS['__doing']     = [ 'determine_current_user' ];
+	$e                      = new WP_Error();
+	$prot->refuse_app_password( $e );
+	$GLOBALS['__doing'] = [];
+	return $e->get_error_code();
+}
+const REFUSED = 'jpkcom_hide_login_blocked';
+
+reset_state();
+for ( $i = 1; $i <= 30; $i++ ) {
+	$r = rest_as( '8.8.8.8', 'staging', 'the-same' );
+}
+chk( 'the same credentials over and over, as behind a directory password, do not count', 'incorrect_password' === code( $r ) && '' === right_password( '8.8.8.8' ) );
+chk( 'neither password nor name nor address is stored', [] !== $GLOBALS['__transients'] && ! preg_match( '/the-same|staging|8\.8\.8\.8/', json_encode( $GLOBALS['__transients'] ) ) );
+for ( $i = 1; $i <= 30; $i++ ) {
+	rest_as( '8.8.8.8', "colleague{$i}", "own-{$i}" );
+}
+chk( 'nor do many people with a directory password of their own', '' === right_password( '8.8.8.8' ) );
+for ( $i = 1; $i <= 30; $i++ ) {
+	rest_as( '8.8.8.8', 'api-client', "signature-{$i}", 'invalid_username' );
+}
+chk( 'nor credentials for an account that does not exist', '' === right_password( '8.8.8.8' ) );
+for ( $i = 1; $i <= 30; $i++ ) {
+	rest_as( '8.8.8.8', 'admin', "right-{$i}", 'policy_says_no' );
+}
+chk( 'nor a right password that a plugin refuses', '' === right_password( '8.8.8.8' ) );
+
+reset_state();
+for ( $i = 1; $i <= 5; $i++ ) {
+	$r = rest_as( '8.8.8.8', 'admin', "guess-{$i}" );
+}
+chk( 'the first wrong password of an account is free, four more are within the limit', '' === right_password( '8.8.8.8' ) && 'incorrect_password' === code( $r ) );
+$r = rest_as( '8.8.8.8', 'admin', 'guess-6' );
+chk( 'after the fifth counted one application passwords are refused', REFUSED === right_password( '8.8.8.8' ) && REFUSED === code( $r ) && 429 === ( $r->data['status'] ?? 0 ), code( $r ) );
+chk( 'but the login page stays open: a foreign website can make a browser send such requests', ! $ipm->is_ip_blocked( '8.8.8.8' ) && 'ok' === $prot->check_login_attempts( 'ok', 'admin' ) && [] === $ipm->get_blocked_ips() );
+foreach ( [ 'incorrect_password', 'invalid_username', 'application_passwords_disabled_for_user', 'policy_says_no', REFUSED ] as $code ) {
+	chk( "while refused, '{$code}' is answered like all others", REFUSED === code( rest_as( '8.8.8.8', 'admin', 'x', $code ) ) );
+}
+chk( 'other addresses are not refused', '' === right_password( '8.8.4.4' ) );
+chk( 'for the block duration, not for the window', abs( max( array_column( $GLOBALS['__transients'], 'until' ) ) - time() - 600 ) < 5 );
+$_SERVER = [ 'REMOTE_ADDR' => '8.8.8.8' ] + $_SERVER;
+$GLOBALS['__doing'] = [ 'determine_current_user' ];
+$prot->remember_app_password_failure( new WP_Error( 'incorrect_password' ) );
+$GLOBALS['__doing'] = [];
+chk( 'where core goes on as anonymous, so do we', null === $prot->check_rest_authentication( null ) );
+$names = $GLOBALS['__transients'];
+chk( 'unblocking the address lifts it', $prot->unblock( '8.8.8.8' ) && '' === right_password( '8.8.8.8' ) );
+$GLOBALS['__transients'] = $names;
+$ipm->clear_all_blocks();
+chk( 'so does clearing all blocks', '' === right_password( '8.8.8.8' ) );
+$GLOBALS['__options']    = [];
+$GLOBALS['__transients'] = $names;
+foreach ( $GLOBALS['__transients'] as $n => &$value ) {
+	if ( str_contains( $n, 'tried_' ) ) { $value['end'] = $value['until'] = time() - 1; }
+}
+unset( $value );
+chk( 'and it ends by itself', '' === right_password( '8.8.8.8' ) );
+
+reset_state();
+fail_as( '8.8.8.8', 'admin', 5 );
+chk( 'an address blocked at the login page is refused as well', REFUSED === right_password( '8.8.8.8' ) );
+$GLOBALS['__doing'] = [ 'authenticate' ];
+$e = new WP_Error();
+$prot->refuse_app_password( $e );
+chk( 'XML-RPC is left to the block itself', '' === $e->get_error_code() );
+reset_state();
+fail_as( '172.70.1.1', 'admin', 5 );
+chk( 'but not one that stands for many visitors: their integrations kept working in 1.3.0', $ipm->is_ip_blocked( '172.70.1.1' ) && '' === right_password( '172.70.1.1' ) );
+for ( $i = 1; $i <= 9; $i++ ) {
+	rest_as( '172.70.1.1', 'admin', "guess-{$i}" );
+}
+chk( 'nor are guesses counted there', '' === right_password( '172.70.1.1' ) );
+
+reset_state();
+$GLOBALS['__logged_in'] = true;
+for ( $i = 1; $i <= 9; $i++ ) {
+	rest_as( '8.8.8.8', 'admin', "real-{$i}" );
+}
+chk( 'not counted if another plugin accepts the same credentials', '' === right_password( '8.8.8.8' ) );
+$GLOBALS['__logged_in'] = false;
+for ( $i = 1; $i <= 9; $i++ ) {
+	$r = rest_as( '8.8.8.8', 'admin', "real-{$i}", 'incorrect_password', true );
+}
+chk( 'nor if it reports success itself', '' === right_password( '8.8.8.8' ) && true === $r );
+
+reset_state();
+$GLOBALS['__users'] = [ new WP_User( 'admin', 'admin@example.test', 1 ) ];
+foreach ( [ 'admin', 'ADMIN', 'admin@example.test', 'admin', 'Admin', 'admin' ] as $i => $spelling ) {
+	rest_as( '8.8.8.8', $spelling, "guess-{$i}" );
+}
+chk( 'all spellings of one account share one free guess', REFUSED === right_password( '8.8.8.8' ) );
+
+reset_state( [ 'HTTP_X_REAL_IP' => '1.1.1.1' ] );
+fail_as( '8.8.8.8', 'admin', 5 );
+chk( 'a header that names another visitor spares the integrations, but never the login page', '' === right_password( '8.8.8.8' ) && $ipm->is_ip_blocked( '8.8.8.8' ) );
+
+$prot = new JPKCom_Hide_Login_Login_Protection( $ipm );
+reset_state( [ 'PHP_AUTH_USER' => 'admin', 'REMOTE_ADDR' => '8.8.8.8' ] );
+for ( $i = 1; $i <= 9; $i++ ) { // XML-RPC checks in `authenticate`.
+	$_SERVER['PHP_AUTH_PW'] = "guess-{$i}";
+	$GLOBALS['__doing']     = [ 'authenticate' ];
+	$prot->remember_app_password_failure( new WP_Error( 'incorrect_password' ) );
+	$GLOBALS['__doing']     = [];
+	$prot->check_rest_authentication( null );
+}
+chk( 'a check within authenticate is not counted here', [] === $GLOBALS['__transients'] );
+reset_state( [], [ 'jpkcom_hide_login_ip_whitelist' => [ '8.8.8.8' ] ] );
+for ( $i = 1; $i <= 9; $i++ ) {
+	rest_as( '8.8.8.8', 'admin', "guess-{$i}" );
+}
+chk( 'a whitelisted address is neither refused nor recorded', '' === right_password( '8.8.8.8' ) && [] === $GLOBALS['__transients'] );
+reset_state( [ 'REMOTE_ADDR' => '8.8.8.8' ] );
+$GLOBALS['__doing'] = [ 'determine_current_user' ];
+$prot->remember_app_password_failure( new WP_Error( 'incorrect_password' ) );
+$GLOBALS['__doing'] = [];
+chk( 'a request without credentials passes unchanged', null === $prot->check_rest_authentication( null ) && [] === $GLOBALS['__transients'] );
+chk( 'foreign argument shapes do no harm', ( static function () use ( $prot ): bool {
+	$prot->remember_app_password_failure();
+	$prot->refuse_app_password( 'x' );
+	return 'x' === $prot->check_rest_authentication( 'x' );
+} )() );
+
+section( 'Cleaning up' );
+reset_state();
+$GLOBALS['__cron'] = [ 'jpkcom_hide_login_cleanup_attempts' => 'daily' ];
+JPKCom_Hide_Login_Login_Protection::schedule_cleanup();
+chk( 'the daily event of 1.3.0 becomes an hourly one', 'hourly' === $GLOBALS['__cron']['jpkcom_hide_login_cleanup_attempts'] );
+$GLOBALS['wpdb'] = new class() {
+	public string $options = 'wp_options';
+	public function esc_like( $s ) { return $s; }
+	public function prepare( $q ) { return $q; }
+	public function get_col() { return []; }
+};
+$ipm->block_ip( '8.8.8.8', 600 );
+$ipm->block_ip( '8.8.4.4', 86400 );
+$GLOBALS['__transients']['jpkcom_hide_login_block_index'][ $ipm->hash_ip( '8.8.8.8' ) ]['expiry'] = time() - 1;
+$GLOBALS['__cron'] = [ 'jpkcom_hide_login_cleanup_attempts' => 'daily' ];
+$prot->cleanup_expired_attempts();
+$index = json_encode( $GLOBALS['__transients']['jpkcom_hide_login_block_index'] );
+chk( 'an expired block leaves the list while a longer one lasts', ! str_contains( $index, '8.8.8.8' ) && str_contains( $index, '8.8.4.4' ), $index );
+chk( 'the cleanup itself moves to the hourly event', 'hourly' === $GLOBALS['__cron']['jpkcom_hide_login_cleanup_attempts'] );
+
 section( 'Password-reset mails' );
 /** Request a reset mail for an account; true if it would be sent. */
 function reset_mail( string $ip, int $id ): bool {
@@ -358,6 +518,30 @@ foreach ( [
 	$found = $health->client_problem()['id'] ?? '';
 	chk( $name . ( '' === $expected ? ': no warning' : ': warning' ), $expected === $found, "got '{$found}'" );
 }
+
+section( 'A hint where only X-Forwarded-For differs' );
+foreach ( [
+	// [ hint expected, trusted proxies, REMOTE_ADDR, headers ]
+	'a public address behind another one'       => [ true, [], '8.8.8.8', [ 'X_FORWARDED_FOR' => '9.9.9.9' ] ],
+	'direct visitor'                            => [ false, [], '9.9.9.9', [] ],
+	'visitor behind a company proxy'            => [ false, [], '9.9.9.9', [ 'X_FORWARDED_FOR' => '192.168.5.5' ] ],
+	'web server has restored the address'       => [ false, [], '9.9.9.9', [ 'X_FORWARDED_FOR' => '9.9.9.9' ] ],
+	'the same, stated in X-Real-IP'             => [ false, [], '9.9.9.9', [ 'X_FORWARDED_FOR' => '8.8.8.8', 'X_REAL_IP' => '9.9.9.9' ] ],
+	'web server resolves Cloudflare'            => [ false, [], '9.9.9.9', [ 'X_FORWARDED_FOR' => '8.8.8.8', 'CF_CONNECTING_IP' => '9.9.9.9' ] ],
+	'undeclared container router (has a warning)' => [ false, [], '172.18.0.1', [ 'X_FORWARDED_FOR' => '9.9.9.9' ] ],
+	'declared proxy'                            => [ false, [ '8.8.8.8' ], '8.8.8.8', [ 'X_FORWARDED_FOR' => '9.9.9.9' ] ],
+] as $name => [ $expected, $trusted, $remote, $headers ] ) {
+	$server = [ 'REMOTE_ADDR' => $remote ];
+	foreach ( $headers as $h => $v ) {
+		$server[ 'HTTP_' . $h ] = $v;
+	}
+	reset_state( $server );
+	add_filter( 'jpkcom_hide_login_trusted_proxies', fn() => $trusted );
+	$hint = $health->forwarding_hint();
+	chk( $name . ( $expected ? ': hint' : ': no hint' ), $expected === ( '' !== $hint ), $hint );
+}
+reset_state( [ 'REMOTE_ADDR' => '8.8.8.8', 'HTTP_X_FORWARDED_FOR' => '9.9.9.9' ] );
+chk( 'a hint is no warning, as anybody can send the header', null === $health->client_problem() );
 
 section( 'Settings' );
 reset_state( [], [ 'jpkcom_hide_login_max_attempts' => '0', 'jpkcom_hide_login_block_duration' => 'x', 'jpkcom_hide_login_attempt_window' => '120' ] );

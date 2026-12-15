@@ -66,11 +66,40 @@ class JPKCom_Hide_Login_Login_Protection {
 	private const SHARED_WINDOW = 60;
 
 	/**
+	 * User names remembered per address for wrong application passwords.
+	 *
+	 * @var int
+	 */
+	private const TRIED_NAMES = 50;
+
+	/**
+	 * Cron event that deletes expired data.
+	 *
+	 * @var string
+	 */
+	private const CLEANUP_HOOK = 'jpkcom_hide_login_cleanup_attempts';
+
+	/**
 	 * IP Manager instance.
 	 *
 	 * @var JPKCom_Hide_Login_IP_Manager
 	 */
 	private JPKCom_Hide_Login_IP_Manager $ip_manager;
+
+	/**
+	 * Error code with which an application password was refused while core
+	 * determined the current user. Empty if none was, or once it is judged.
+	 *
+	 * @var string
+	 */
+	private string $app_password_error = '';
+
+	/**
+	 * Whether refuse_app_password() is at work.
+	 *
+	 * @var bool
+	 */
+	private bool $judging_app_password = false;
 
 	/**
 	 * Constructor.
@@ -92,7 +121,12 @@ class JPKCom_Hide_Login_Login_Protection {
 		add_action( 'wp_login_failed', [ $this, 'handle_failed_login' ], 10, 2 );
 		add_action( 'wp_login', [ $this, 'clear_login_attempts' ], 10, 2 );
 		add_action( 'lostpassword_post', [ $this, 'limit_reset_mails' ], 10, 2 );
-		add_action( 'jpkcom_hide_login_cleanup_attempts', [ $this, 'cleanup_expired_attempts' ] );
+		add_action( self::CLEANUP_HOOK, [ $this, 'cleanup_expired_attempts' ] );
+
+		add_action( 'wp_authenticate_application_password_errors', [ $this, 'refuse_app_password' ] );
+		add_action( 'application_password_failed_authentication', [ $this, 'remember_app_password_failure' ] );
+		// Between core's checks for application passwords (90) and cookies (100).
+		add_filter( 'rest_authentication_errors', [ $this, 'check_rest_authentication' ], 95 );
 	}
 
 	/**
@@ -253,6 +287,224 @@ class JPKCom_Hide_Login_Login_Protection {
 	}
 
 	/**
+	 * Refuse a right application password from an address that may not use one.
+	 *
+	 * Core fires this before it accepts one. At the REST API there is no
+	 * `authenticate` filter that could enforce the block; for XML-RPC there is.
+	 *
+	 * The text is not translated on purpose: loading the translations may ask for
+	 * the language of the current user, who is being determined right now, and
+	 * that never ends. check_rest_authentication() replaces it.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @param mixed $error WP_Error object core checks afterwards.
+	 *
+	 * @return void
+	 */
+	public function refuse_app_password( mixed $error = null ): void {
+		if ( ! is_wp_error( $error ) || doing_filter( 'authenticate' ) ) {
+			return;
+		}
+
+		// Reading an expired transient deletes it, and a plugin that then asks for
+		// the current user leads back here. Refuse that inner round; the outer one
+		// decides.
+		$refused = $this->judging_app_password;
+
+		if ( ! $refused ) {
+			$this->judging_app_password = true;
+			$refused                    = 0 !== $this->app_passwords_refused_until( $this->ip_manager->get_current_ip() );
+			$this->judging_app_password = false;
+		}
+
+		if ( $refused ) {
+			$error->add( 'jpkcom_hide_login_blocked', 'Too many failed login attempts.' );
+		}
+	}
+
+	/**
+	 * Note that core has refused an application password.
+	 *
+	 * Only noted: code that asks for the current user would start its
+	 * determination all over again in here.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @param mixed $error Error object of core.
+	 *
+	 * @return void
+	 */
+	public function remember_app_password_failure( mixed $error = null ): void {
+		if ( is_wp_error( $error ) && doing_filter( 'determine_current_user' ) && ! doing_filter( 'authenticate' ) ) {
+			$this->app_password_error = (string) $error->get_error_code();
+		}
+	}
+
+	/**
+	 * Count wrong application passwords at the REST API.
+	 *
+	 * Too many of them refuse application passwords for this address, but never
+	 * close the login page. Any website can make the browser of a visitor send
+	 * such requests, so the owner could be locked out from outside.
+	 *
+	 * Core usually treats a request with wrong credentials as anonymous and
+	 * answers it. That stays as it is: behind a directory password the browser
+	 * sends those with every request, and the pages need the answers.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @param mixed $result WP_Error, true if authenticated, or null.
+	 *
+	 * @return mixed
+	 */
+	public function check_rest_authentication( mixed $result = null ): mixed {
+		// Asking makes core check the credentials, if it has not done so yet.
+		if ( true === $result || ! isset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] ) || is_user_logged_in() || '' === $this->app_password_error ) {
+			return $result;
+		}
+
+		$code  = $this->app_password_error;
+		$ip    = $this->ip_manager->get_current_ip();
+		$until = $this->app_passwords_refused_until( $ip );
+
+		$this->app_password_error = '';
+
+		// Other codes mean that the account does not exist, so nothing can be
+		// guessed, or that a plugin has refused a right password.
+		if ( 0 === $until && 'incorrect_password' === $code && ! $this->is_exempt( $ip ) && ! $this->is_for_many( $ip ) ) {
+			// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only hashed and compared.
+			$until = $this->count_app_password( $ip, (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] ), (string) wp_unslash( $_SERVER['PHP_AUTH_PW'] ) );
+			// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		}
+
+		// The same words whatever the reason, or they would tell a right password
+		// from a wrong one.
+		return 0 !== $until && is_wp_error( $result )
+			? new \WP_Error( 'jpkcom_hide_login_blocked', $this->blocked_message( $until ), [ 'status' => 429 ] )
+			: $result;
+	}
+
+	/**
+	 * Until when an address may not use application passwords at the REST API.
+	 *
+	 * @param string $ip IP address.
+	 *
+	 * @return int Timestamp, 0 if it may.
+	 */
+	private function app_passwords_refused_until( string $ip ): int {
+		// Behind an undeclared proxy a few bots at the login page would cut off
+		// the integrations of everybody.
+		if ( $this->is_exempt( $ip ) || $this->is_for_many( $ip ) ) {
+			return 0;
+		}
+
+		$until = max( (int) ( $this->ip_manager->get_block( $ip )['expiry'] ?? 0 ), $this->get_tried( $ip )['until'] );
+
+		return $until > time() ? $until : 0;
+	}
+
+	/**
+	 * Whether an address seems to stand for many visitors.
+	 *
+	 * Goes by forgeable headers as well, so an attacker can avoid the limit on
+	 * application passwords with one. That is accepted: they are too long to be
+	 * guessed, while cutting off the integrations of everybody behind an
+	 * undeclared proxy does harm. The login page never relies on this.
+	 *
+	 * @param string $ip IP address.
+	 *
+	 * @return bool
+	 */
+	private function is_for_many( string $ip ): bool {
+		return $this->ip_manager->is_shared_address( $ip ) || $this->ip_manager->hides_other_visitor( $ip );
+	}
+
+	/**
+	 * Count a wrong application password if it is another guess.
+	 *
+	 * Sending the same one over and over is no guessing. Browsers do it behind a
+	 * directory password, and so do clients whose password was revoked. The first
+	 * one per user name is therefore free.
+	 *
+	 * @param string $ip       IP address.
+	 * @param string $username User name as sent.
+	 * @param string $password Password as sent.
+	 *
+	 * @return int Until when application passwords are refused, 0 if they are not.
+	 */
+	private function count_app_password( string $ip, string $username, string $password ): int {
+		$tried = $this->get_tried( $ip );
+
+		// Core also finds the account by its e-mail address and by spellings such
+		// as "admin%10", so the account counts and not the text.
+		$user = get_user_by( 'login', $username );
+		$user = ! $user && is_email( $username ) ? get_user_by( 'email', $username ) : $user;
+		$name = substr( $this->account_hash( $user instanceof \WP_User ? 'id|' . $user->ID : $username ), 0, 12 );
+
+		// Cut short, so that nobody can check a password against it, not even with
+		// the salt: countless others have the same mark.
+		$mark = substr( hash_hmac( 'sha256', 'app|' . $name . '|' . $password, wp_salt( 'auth' ) ), 0, 6 );
+
+		if ( in_array( $mark, $tried['names'][ $name ] ?? [], true ) ) {
+			return 0;
+		}
+
+		$tried['names'][ $name ][] = $mark;
+		$tried['names']            = array_slice( $tried['names'], -self::TRIED_NAMES, null, true );
+
+		if ( array_sum( array_map( static fn( array $marks ): int => count( $marks ) - 1, $tried['names'] ) ) >= $this->get_max_attempts() ) {
+			$tried = [
+				'end'   => time() + $this->get_block_duration(),
+				'until' => time() + $this->get_block_duration(),
+				'names' => [],
+			];
+		}
+
+		JPKCom_Hide_Login_Settings::set_temp( $this->tried_name( $ip ), $tried, max( 1, $tried['end'] - time() ) );
+
+		return $tried['until'];
+	}
+
+	/**
+	 * Wrong application passwords of an address within the window.
+	 *
+	 * @param string $ip IP address.
+	 *
+	 * @return array{end: int, until: int, names: array<string, string[]>} `until` is 0 unless refused.
+	 */
+	private function get_tried( string $ip ): array {
+		$tried = JPKCom_Hide_Login_Settings::get_temp( $this->tried_name( $ip ) );
+
+		if ( ! is_array( $tried ) || ! is_array( $tried['names'] ?? null ) || (int) ( $tried['end'] ?? 0 ) <= time() ) {
+			return [
+				'end'   => time() + $this->get_attempt_window(),
+				'until' => 0,
+				'names' => [],
+			];
+		}
+
+		return [
+			'end'   => (int) $tried['end'],
+			'until' => (int) ( $tried['until'] ?? 0 ),
+			'names' => array_filter( $tried['names'], 'is_array' ),
+		];
+	}
+
+	/**
+	 * Transient name of the application passwords an address has tried.
+	 *
+	 * Contains the generation, so that "Clear all" lifts these as well.
+	 *
+	 * @param string $ip IP address or client key.
+	 *
+	 * @return string
+	 */
+	private function tried_name( string $ip ): string {
+		return 'tried_' . (int) JPKCom_Hide_Login_Settings::read( 'block_generation', 0 ) . '_' . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
+	}
+
+	/**
 	 * Forget the failures of an account after it logged in successfully.
 	 *
 	 * Only those of this account: clearing the whole counter let anyone with an
@@ -374,7 +626,11 @@ class JPKCom_Hide_Login_Login_Protection {
 		JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $key ) );
 		JPKCom_Hide_Login_Settings::delete_temp( 'strikes_' . $this->ip_manager->hash_ip( $key ) );
 
-		return $this->ip_manager->unblock_ip( $key );
+		// Evaluated first: both have to go.
+		$refused = $this->get_tried( $key )['until'] > time();
+		JPKCom_Hide_Login_Settings::delete_temp( $this->tried_name( $key ) );
+
+		return $this->ip_manager->unblock_ip( $key ) || $refused;
 	}
 
 	/**
@@ -683,14 +939,38 @@ class JPKCom_Hide_Login_Login_Protection {
 	}
 
 	/**
+	 * Have expired data deleted every hour.
+	 *
+	 * Up to 1.3.0 that happened once a day, so the address of a visitor could
+	 * stay in the database for a day after the block had ended. On Multisite the
+	 * data is network-wide and the main site cleans up for all.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @return void
+	 */
+	public static function schedule_cleanup(): void {
+		if ( is_main_site() && 'hourly' !== wp_get_schedule( self::CLEANUP_HOOK ) ) {
+			wp_clear_scheduled_hook( self::CLEANUP_HOOK );
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', self::CLEANUP_HOOK );
+		}
+	}
+
+	/**
 	 * Remove expired data of this plugin from the database.
 	 *
 	 * @since 1.3.0 Covers every transient of the plugin, network-wide on Multisite.
+	 * @since 1.3.1 Also the expired entries in the list of blocks.
 	 *
 	 * @return int Number of expired transients cleaned up.
 	 */
 	public function cleanup_expired_attempts(): int {
 		global $wpdb;
+
+		// Here as well, for sites that update themselves and whose dashboard
+		// nobody opens.
+		self::schedule_cleanup();
+		$this->ip_manager->prune_index();
 
 		$prefix = ( is_multisite() ? '_site_transient_timeout_' : '_transient_timeout_' );
 		$like   = $wpdb->esc_like( $prefix . JPKCom_Hide_Login_Settings::PREFIX ) . '%';
