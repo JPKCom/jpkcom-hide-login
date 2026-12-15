@@ -32,7 +32,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 ### Key Features
 
 - **Custom login URL** - replaces `wp-login.php` with your own slug, e.g. `/my-entrance/`. Also works without pretty permalinks, with WordPress in a subdirectory and with core in its own directory
-- **Brute force protection** - blocks an address after several failed logins, longer each time. Covers the login page, XML-RPC, application passwords and login forms of other plugins
+- **Brute force protection** - blocks an address after several failed logins, longer each time. Covers the login page, XML-RPC including application passwords, and login forms of other plugins. Application passwords sent to the REST API are not covered
 - **Attacks from many addresses** - an account that is attacked from many addresses gets stricter limits, without ever being locked itself
 - **Password reset limit** - at most 5 reset mails within 15 minutes per address
 - **IP whitelist** - single addresses and CIDR ranges, IPv4 and IPv6, with notes
@@ -41,7 +41,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 - **WP-CLI** - everything can be managed on the command line, with JSON output
 - **Multisite** - network-wide protection, network-wide slug or one per site
 - **WooCommerce** - its login, logout and password forms keep working
-- **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only while they are blocked
+- **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only for a block, and on the whitelist
 
 ### How It Works
 
@@ -266,7 +266,7 @@ Do not edit the whitelist via SQL. `jpkcom_hide_login_ip_whitelist` is a seriali
 
 ### My site is behind a proxy or CDN. What do I have to do?
 
-Behind a reverse proxy, a load balancer, a CDN or a container router WordPress sees the address of the proxy, not that of the visitor. A few wrong passwords from anywhere then block everybody, or nobody can be blocked at all. The settings page tells you if that is the case.
+Behind a reverse proxy, a load balancer, a CDN or a container router WordPress sees the address of the proxy, not that of the visitor. A few wrong passwords from anywhere then block everybody, or nobody can be blocked at all. The settings page usually tells you if that is the case. It cannot recognise a proxy with a public address outside Cloudflare that sends only `X-Forwarded-For`, or no such header at all. So check under **IP Whitelist** whether **Your Current IP** really is your own address.
 
 The best solution is to let the web server restore the visitor address (`mod_remoteip` for Apache, `ngx_http_realip_module` for nginx). Everything in WordPress then sees the right one and you need no setting here.
 
@@ -333,9 +333,11 @@ Yes. Set `JPKCOM_HIDE_LOGIN_LOG_BLOCKS`, and the PHP error log gets a line such 
 failregex = \[JPKCom Hide Login\] blocked ip=<ADDR> duration=
 ```
 
+Set `maxretry = 1` in the jail. The plugin writes one line per block, not per failed login, so with the usual default of 5 fail2ban would practically never ban anyone.
+
 ### Does the plugin store personal data?
 
-Failed logins are counted with salted hashes of address and user name, which expire with the attempt window. Blocked addresses are stored in plain text until the block ends, at most 24 hours with the default settings, so that administrators can see them. Whitelisted addresses stay until you remove them. Under **Settings → Privacy** you find a suggested text for your privacy policy.
+Failed logins are counted with salted hashes of address and user name, which expire with the attempt window. Blocked addresses are stored in plain text for the duration of the block, at most 24 hours with the default settings, so that administrators can see them. Expired entries can remain in the database until the daily cleanup deletes them. Whitelisted addresses stay until you remove them. With `JPKCOM_HIDE_LOGIN_LOG_BLOCKS` blocked addresses are also written to the PHP error log, and the optional notification mail names addresses that were blocked repeatedly. Under **Settings → Privacy** you find a suggested text for your privacy policy.
 
 ### What happens to my settings if I delete the plugin?
 
