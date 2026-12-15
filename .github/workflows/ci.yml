@@ -99,6 +99,10 @@ jobs:
                       if ($tok === ')' || $tok === ']' || $tok === '}') { $depth--; if ($depth === 0) break; continue; }
                       if ($depth !== 1) continue;
                       if (is_array($tok) && $tok[0] === T_STRING) {
+                          // A named argument follows '(' or ','; `a ? B : c` is none.
+                          $b = $k - 1;
+                          while ($b > $j && is_array($t[$b]) && in_array($t[$b][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) $b--;
+                          if ($t[$b] !== '(' && $t[$b] !== ',') continue;
                           $m = $k + 1;
                           while ($m < $n && is_array($t[$m]) && $t[$m][0] === T_WHITESPACE) $m++;
                           if ($m < $n && $t[$m] === ':') {
