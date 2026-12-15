@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.2.14  
+**Version:** 1.3.0  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.2.14  
+**Stable tag:** 1.3.0  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -25,39 +25,39 @@ Rename wp-login.php to a custom slug, with brute force protection and IP whiteli
 
 ## Description
 
-**JPKCom Hide Login** is a security plugin that allows you to completely hide your WordPress login page by replacing the default `wp-login.php` URL with a custom slug of your choice. This significantly improves your site's security by preventing automated bot attacks and brute force attempts on the default login URL.
+**JPKCom Hide Login** moves the WordPress login page from `wp-login.php` to an address of your choice and blocks addresses that try passwords. Automated attacks on the default login address get a 404, and whoever finds the new one has only a few attempts.
+
+Hiding the login page is not a substitute for strong passwords or a second factor. It keeps the mass of automated attempts away and takes load off the server. See [What this plugin does not do](#what-this-plugin-does-not-do).
 
 ### Key Features
 
-- **Custom Login URL** - Replace `wp-login.php` with any custom slug (e.g., `/secure-login/`)
-- **Brute Force Protection** - Automatically block IPs after failed login attempts with customizable thresholds
-- **Customizable Security Thresholds** - Configure max attempts, attempt window, and block duration
-- **IP Whitelist Management** - Add trusted IPs that will never be blocked (supports CIDR ranges)
-- **WP-CLI Support** - Full command-line management via WP-CLI commands
-- **WordPress Multisite Support** - Network-wide settings for all sites or per-site configuration
-- **WooCommerce Compatible** - Works seamlessly with WooCommerce login/logout
-- **REST API Safe** - Does not interfere with REST API or AJAX requests
-- **No Core File Modifications** - Uses only WordPress filters and hooks
-- **Fully Translatable** - Ready for translation (Text Domain: `jpkcom-hide-login`)
-- **Reversible** - Deactivating restores WordPress' default login; the settings stay in the database, so a reactivation picks them up again
+- **Custom login URL** - replaces `wp-login.php` with your own slug, e.g. `/my-entrance/`. Also works without pretty permalinks, with WordPress in a subdirectory and with core in its own directory
+- **Brute force protection** - blocks an address after several failed logins, longer each time. Covers the login page, XML-RPC, application passwords and login forms of other plugins
+- **Attacks from many addresses** - an account that is attacked from many addresses gets stricter limits, without ever being locked itself
+- **Password reset limit** - at most 5 reset mails within 15 minutes per address
+- **IP whitelist** - single addresses and CIDR ranges, IPv4 and IPv6, with notes
+- **Self-test** - checks that the login URL works, switches to a form that does if the rewrite rules are missing, and reports problems in Site Health
+- **Emergency switches** - two constants in `wp-config.php` get you back in without database access
+- **WP-CLI** - everything can be managed on the command line, with JSON output
+- **Multisite** - network-wide protection, network-wide slug or one per site
+- **WooCommerce** - its login, logout and password forms keep working
+- **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only while they are blocked
 
 ### How It Works
 
-Once activated, the plugin:
+1. Anonymous requests to `wp-login.php`, `wp-admin`, `wp-signup.php` and `wp-register.php` are answered with 404
+2. The login page is served at your slug, and every login link WordPress creates for logged-in users and in mails to them points there
+3. Redirects that would lead an anonymous visitor to the login page are stopped, because they would give its address away
+4. Failed logins are counted per address; after 5 within 15 minutes the address is blocked for 10 minutes, the second time within a day for an hour, then for a day
 
-1. **Blocks all direct access** to `wp-login.php` and `wp-admin` for non-logged-in users with a 404 response
-2. **Creates a custom login URL** (default: `/jpkcom-login/`) that serves the WordPress login page
-3. **Tracks failed login attempts** and automatically blocks IPs after threshold is reached
-4. **Allows whitelisting of trusted IPs** to prevent legitimate users from being blocked
-5. **Provides a comprehensive admin interface** for managing all settings and viewing blocked IPs
+`admin-ajax.php` and `admin-post.php` stay reachable, because plugins use them for public forms. So do the password form of protected posts and the confirmation links of privacy requests, which do not contain your slug.
 
-### Security Benefits
+### What this plugin does not do
 
-- **Protects against automated attacks** - Bots scanning for `/wp-login.php` will receive a 404 error
-- **Prevents brute force attacks** - Automatic IP blocking after multiple failed attempts
-- **Reduces server load** - Fewer malicious requests reaching your login page
-- **Customizable security** - Whitelist your own IPs for safe administration
-- **No information disclosure** - Blocked requests receive generic 404 responses
+- **No second factor.** Use a dedicated plugin such as [Two Factor](https://wordpress.org/plugins/two-factor/)
+- **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. If you do not need it, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
+- **The slug can still become known**, for example through a login link in your theme, a menu or a widget, or if only logged-in users may comment (WordPress then links to the login page below every post). `wp jpkcom-hide-login check` looks for such places
+- **The plugin is not invisible.** Its files are publicly accessible like those of any plugin
 
 ---
 
@@ -65,7 +65,7 @@ Once activated, the plugin:
 
 ### Automatic Installation (Recommended)
 
-1. Download the plugin ZIP file from GitHub or your source
+1. Download the plugin ZIP file from GitHub
 2. Go to **Plugins → Add New → Upload Plugin** in your WordPress admin
 3. Choose the ZIP file and click **Install Now**
 4. Click **Activate Plugin**
@@ -78,223 +78,226 @@ Once activated, the plugin:
 
 ### After Activation
 
-1. You'll see a success notice showing your new login URL (default: `https://yourdomain.com/jpkcom-login/`)
-2. **Bookmark this URL immediately!**
-3. Go to **Settings → Hide Login** to customize your settings
-4. (Optional) Add your IP to the whitelist to prevent accidental lockout
+1. A notice shows your new login URL (default: `https://yourdomain.com/jpkcom-login/`)
+2. Go to **Settings → Hide Login** and choose a slug of your own. The default is public knowledge, so the plugin keeps reminding you until you change it
+3. **Bookmark the new URL**, or have it sent to you with the button **E-mail the login URL to me**
+4. If the page says that all visitors share one address, declare your proxy: see [My site is behind a proxy or CDN](#my-site-is-behind-a-proxy-or-cdn-what-do-i-have-to-do)
 
 ---
 
 ### Configuration
 
-#### Basic Settings
+#### Login slug
 
-Navigate to **Settings → Hide Login** in your WordPress admin.
+Enter the slug under **Settings → Hide Login**. Letters, digits, hyphens and underscores are allowed; umlauts are transliterated. Not possible are:
 
-##### Custom Login Slug
+- addresses WordPress uses itself, such as `login`, `admin`, `dashboard`, `feed`, `author`, `wp-json` and everything that starts with `wp-`
+- digits only
+- names of existing files and directories, post types and taxonomies
+- the address of an existing page or post. Pages you create later cannot take the slug any more
 
-1. Enter your desired slug in the **Custom Login URL Slug** field
-2. Avoid using these forbidden slugs:
-   - `login`, `admin`, `dashboard`, `wp-admin`, `wp-login`
-3. The slug cannot be the same as an existing page or post URL
-4. Click **Save Changes**
+Your login URL is then `https://yourdomain.com/your-slug/`. The form `https://yourdomain.com/?your-slug` always works as well. The plugin uses it on its own if the site has no pretty permalinks or the web server does not pass the short form on to WordPress.
 
-Your new login URL will be: `https://yourdomain.com/your-custom-slug/`
+#### Brute force protection
 
-#### Brute Force Protection
+| Setting | Default | Range |
+|---|---|---|
+| Maximum login attempts | 5 | 1-100 |
+| Attempt window | 900 seconds | 1-86400 |
+| Block duration | 600 seconds | 1-86400 |
+| Block repeat offenders longer (1 hour, then 1 day) | on | |
+| Limit password reset mails | on | |
+| XML-RPC only with application passwords | off | |
+| Notify the administrator by e-mail, at most once an hour | off | |
+| Answer for blocked requests | short message | short message, 404 page of the theme, redirect to the home page |
+| Delete all data on uninstall | off | |
 
-**Automatic Protection** - Fully customizable!
+- The attempt window starts with the first failed login and is not extended. A successful login clears the failures of that account only
+- Within 15 minutes an address can request at most 5 password reset mails, and an account gets at most 20
+- Addresses that are not public, and those of Cloudflare servers, usually belong to a proxy that stands for many visitors and is not declared. For them the attempt window is 60 seconds as long as you have not changed it, and repeated blocks do not get longer
+- IPv6 addresses are counted and blocked per /64 range, because every subscriber has at least that many
+- If one account has 20 failed logins (4 × the maximum) within one attempt window, from whatever addresses, every address that fails twice on it is blocked. Addresses that stand for many visitors are excepted. The account itself is never locked
+- Blocked addresses are listed with their remaining time and can be unblocked one by one or all at once
 
-- Default settings: **5 failed login attempts** within **60 seconds** blocks the IP for **10 minutes**
-- **Customize thresholds** via admin interface: max attempts, attempt window, and block duration
-- Blocked IPs are shown in the admin interface with expiration times
-- View currently blocked IPs under **Currently Blocked IPs** section
-- Click **Clear All Blocked IPs** to manually unblock all IPs
+#### IP whitelist
 
-#### IP Whitelist Management
+Whitelisted addresses are never blocked and can open `wp-login.php` directly. Enter an address or a CIDR range and, if you like, a note:
 
-Prevent trusted IPs from being blocked:
+- Single address: `192.0.2.10` or `2001:db8::10`
+- Range: `192.0.2.0/24` (192.0.2.0 - 192.0.2.255) or `2001:db8:1::/48`
 
-1. Go to **Settings → Hide Login**
-2. Scroll to **IP Whitelist** section
-3. Your current IP is displayed for reference
-4. Enter an IP address or CIDR range (e.g., `192.168.1.0/24`)
-5. Click **Add to Whitelist**
+Ranges that cover every address (`/0`) are refused. Requests from the server itself are exempt as long as no proxy is involved.
 
-**Whitelisted IPs:**
-- Will never be blocked by brute force protection
-- Can access the login page even after failed attempts
-- Can be removed at any time using the **Remove** button
+#### Multisite
 
-**CIDR Range Examples:**
-- Single IP: `192.168.1.100`
-- Subnet: `192.168.1.0/24` (192.168.1.1 - 192.168.1.254)
-- Large range: `10.0.0.0/8` (10.0.0.0 - 10.255.255.255)
+The plugin is always active for the whole network. Brute force protection, blocked addresses and the whitelist apply network-wide, because user accounts do. They are managed under **Network Admin → Settings → Hide Login (Network)**.
 
-#### Multisite Configuration
+The slug can be set there for all sites. If the field is empty, every site uses its own from **Settings → Hide Login**.
 
-For **WordPress Multisite** installations:
-
-##### Network-Wide Settings
-
-1. Go to **Network Admin → Settings → Hide Login (Network)**
-2. Set a global slug for all sites in the network
-3. Leave empty to allow each site to use its own slug
-
-##### Per-Site Settings
-
-1. Each site can still access **Settings → Hide Login**
-2. If a network-wide slug is set, it takes priority
-3. Sites will see a notice indicating network-wide settings are active
-
-#### WP-CLI Commands
-
-Manage the plugin via command line with **WP-CLI**:
-
-##### Plugin Status
+#### WP-CLI commands
 
 ```bash
-# Display current configuration and status
+# Status and configuration
 wp jpkcom-hide-login status
-```
+wp jpkcom-hide-login status --format=json
 
-##### Login Slug Management
+# Test the login URL and look for places that disclose it (exit status 1 if found)
+wp jpkcom-hide-login check
 
-```bash
-# Get current login slug
+# Login slug
 wp jpkcom-hide-login get-slug
+wp jpkcom-hide-login set-slug my-entrance
+wp jpkcom-hide-login set-slug my-entrance --network
 
-# Set new login slug
-wp jpkcom-hide-login set-slug my-secure-login
-```
-
-##### IP Whitelist Management
-
-```bash
-# List all whitelisted IPs
+# Whitelist
 wp jpkcom-hide-login whitelist list
+wp jpkcom-hide-login whitelist add 192.0.2.0/24 --note="Office"
+wp jpkcom-hide-login whitelist remove 192.0.2.0/24
 
-# Add IP to whitelist (supports CIDR)
-wp jpkcom-hide-login whitelist add 192.168.1.100
-wp jpkcom-hide-login whitelist add 192.168.1.0/24
-
-# Remove IP from whitelist
-wp jpkcom-hide-login whitelist remove 192.168.1.100
-```
-
-##### Blocked IPs Management
-
-```bash
-# List currently blocked IPs
+# Blocked addresses
 wp jpkcom-hide-login blocked list
-
-# Clear all blocked IPs
+wp jpkcom-hide-login blocked remove 192.0.2.10
 wp jpkcom-hide-login blocked clear
-```
 
-##### Brute Force Protection Settings
-
-```bash
-# Set maximum login attempts (1-100)
+# Settings; without a value the current one is shown
 wp jpkcom-hide-login protection max-attempts 10
-
-# Set attempt tracking window in seconds (1-3600)
-wp jpkcom-hide-login protection attempt-window 120
-
-# Set block duration in seconds (1-86400)
+wp jpkcom-hide-login protection attempt-window 1800
 wp jpkcom-hide-login protection block-duration 1800
-```
+wp jpkcom-hide-login protection escalation 0
+wp jpkcom-hide-login protection limit-reset-mails 0
+wp jpkcom-hide-login protection xmlrpc-app-passwords-only 1
+wp jpkcom-hide-login protection notify 1
+wp jpkcom-hide-login protection blocked-response theme
+wp jpkcom-hide-login protection delete-data 1
 
-##### Database Cleanup
-
-```bash
-# Manually cleanup expired login attempt data
-# (This also runs automatically once per day via WordPress Cron)
+# Remove expired data now (also runs once a day)
 wp jpkcom-hide-login cleanup
 ```
+
+#### Constants in wp-config.php
+
+Add them before the line `/* That's all, stop editing! */`. None of them is required.
+
+```php
+// Login slug; takes priority over everything in the database
+define( 'JPKCOM_HIDE_LOGIN_SLUG', 'my-entrance' );
+
+// Switch the masking off: wp-login.php works again, the brute force protection stays
+define( 'JPKCOM_HIDE_LOGIN_DISABLE', true );
+
+// Proxies whose forwarded header may be believed
+define( 'JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES', '10.0.0.5, 2001:db8::/48' );
+
+// Header in which these proxies state the visitor address, default X-Forwarded-For
+define( 'JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER', 'X-Real-IP' );
+
+// Do not exempt requests from the server itself, e.g. on shared hosting.
+// Not behind a proxy on the same server that you have not declared
+define( 'JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST', false );
+
+// Write a line to the PHP error log for every block, e.g. for fail2ban
+define( 'JPKCOM_HIDE_LOGIN_LOG_BLOCKS', true );
+
+// Slug as long as none has been saved
+define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-entrance' );
+```
+
+#### Hooks
+
+| Hook | Type | Purpose |
+|---|---|---|
+| `jpkcom_hide_login_failed_login` | action | A failed login was counted: `$ip, $username, $attempts, $limit` |
+| `jpkcom_hide_login_ip_blocked` | action | An address was blocked: `$ip, $duration, $level, $username` |
+| `jpkcom_hide_login_account_under_attack` | action | An account is attacked from many addresses: `$username, $count` |
+| `jpkcom_hide_login_trusted_proxies` | filter | List of trusted proxies |
+| `jpkcom_hide_login_client_ip_header` | filter | Header with the visitor address |
+| `jpkcom_hide_login_trust_localhost` | filter | Whether requests from the server itself are exempt |
+| `jpkcom_hide_login_block_auth_redirect` | filter | Return `false` to let `auth_redirect()` lead visitors to the login page. Default `true`, except for a home page that asks for a login |
 
 ---
 
 ## FAQ
 
-### I activated the plugin but can't find the login page!
+### I can't find the login page any more!
 
-The **default login URL** after activation is:
+The quickest way is a line in `wp-config.php`, by FTP or in the file manager of your host:
 
-```
-https://yourdomain.com/jpkcom-login/
-```
-
-If you changed the slug in the settings, use your custom URL instead.
-
-**Recovery Methods:**
-
-1. **Check your admin bar** (if still logged in) - go to Settings → Hide Login
-2. **Check your browser bookmarks** for the saved login URL
-3. **Disable the plugin via FTP** - rename the folder:
-   ```
-   /wp-content/plugins/jpkcom-hide-login/
-   ```
-   to
-   ```
-   /wp-content/plugins/jpkcom-hide-login-disabled/
-   ```
-4. **Add emergency slug to wp-config.php**:
-   ```php
-   define('JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'emergency-login');
-   ```
-
-### I'm locked out due to IP blocking! How do I recover?
-
-If you're blocked after too many failed login attempts:
-
-#### Method 1: Wait 10 Minutes
-The block automatically expires after 10 minutes.
-
-#### Method 2: Add IP to Whitelist via Database
-
-Execute this SQL query in phpMyAdmin or your database tool:
-
-```sql
-UPDATE wp_options
-SET option_value = '["YOUR.IP.ADDRESS"]'
-WHERE option_name = 'jpkcom_hide_login_ip_whitelist';
+```php
+define( 'JPKCOM_HIDE_LOGIN_SLUG', 'my-entrance' );
 ```
 
-Replace `YOUR.IP.ADDRESS` with your actual IP address.
+The login page is then at `https://yourdomain.com/my-entrance/`, whatever is stored in the database. If that address does not work either, try `https://yourdomain.com/?my-entrance`, which needs no rewrite rules. To get `wp-login.php` back instead:
 
-#### Method 3: Clear All Blocks via Database
+```php
+define( 'JPKCOM_HIDE_LOGIN_DISABLE', true );
+```
+
+Remove the line again when you are done.
+
+Other ways:
+
+- **WP-CLI:** `wp jpkcom-hide-login get-slug` shows the slug, `wp jpkcom-hide-login set-slug my-entrance` sets a new one
+- **Database** (adjust the table prefix `wp_`): `SELECT option_value FROM wp_options WHERE option_name = 'jpkcom_hide_login_slug';` No row means that the default `jpkcom-login` applies. On Multisite a network-wide slug takes priority: `SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'jpkcom_hide_login_network_slug';`
+- **FTP:** rename the folder `/wp-content/plugins/jpkcom-hide-login/`, and `wp-login.php` works again. This also switches off the brute force protection
+
+### I'm blocked after too many failed logins!
+
+The login page says how long the block lasts: 10 minutes the first time, an hour the second time within a day, then a day. Other ways out:
+
+- Use another connection, for example your phone without Wi-Fi. Blocks apply to addresses, not to accounts
+- **WP-CLI:** `wp jpkcom-hide-login blocked remove YOUR.IP.ADDRESS` or `wp jpkcom-hide-login blocked clear`
+- **Database** (adjust the table prefix `wp_`; no effect with a persistent object cache such as Redis):
 
 ```sql
 DELETE FROM wp_options
-WHERE option_name = 'jpkcom_hide_login_blocked_ips';
+WHERE option_name LIKE '\_transient\_jpkcom\_hide\_login\_%'
+   OR option_name LIKE '\_transient\_timeout\_jpkcom\_hide\_login\_%';
 ```
 
-### Can I use this plugin on Multisite?
+On Multisite the data is in `wp_sitemeta`:
 
-**Yes!** The plugin fully supports WordPress Multisite with two configuration modes:
+```sql
+DELETE FROM wp_sitemeta
+WHERE meta_key LIKE '\_site\_transient\_jpkcom\_hide\_login\_%'
+   OR meta_key LIKE '\_site\_transient\_timeout\_jpkcom\_hide\_login\_%';
+```
 
-1. **Network-wide slug** - Set one login URL for all sites
-2. **Per-site slugs** - Let each site administrator set their own custom slug
+Do not edit the whitelist via SQL. `jpkcom_hide_login_ip_whitelist` is a serialized PHP array; any other format, such as JSON, makes every entry ineffective.
 
-Network administrators can access network settings at:
-**Network Admin → Settings → Hide Login (Network)**
+### My site is behind a proxy or CDN. What do I have to do?
 
-### What happens if someone tries to access wp-login.php?
+Behind a reverse proxy, a load balancer, a CDN or a container router WordPress sees the address of the proxy, not that of the visitor. A few wrong passwords from anywhere then block everybody, or nobody can be blocked at all. The settings page tells you if that is the case.
 
-They receive a **404 Not Found** error with no indication that the login page exists elsewhere. This provides better security than redirecting or showing a 403 error.
+The best solution is to let the web server restore the visitor address (`mod_remoteip` for Apache, `ngx_http_realip_module` for nginx). Everything in WordPress then sees the right one and you need no setting here.
 
-After **5 attempts within 60 seconds**, the IP is blocked for **10 minutes** with no further access to the site.
+Otherwise declare the proxy in `wp-config.php`:
+
+```php
+define( 'JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES', '10.0.0.5' );
+```
+
+- **nginx, Traefik, HAProxy, Docker:** enter the address or range from which the proxy connects, for example `172.18.0.0/16`. The proxy has to send `X-Forwarded-For`; for nginx that is `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+- **Proxy on the same server:** `127.0.0.1, ::1`. If it connects through a Unix socket: `unix:`
+- **Cloudflare:** enter [its address ranges](https://www.cloudflare.com/ips/). `X-Forwarded-For` is sufficient
+- **Cloudflare in front of a proxy of your own:** enter both, the ranges of Cloudflare and the address of your proxy
+
+Only list proxies you control or trust: they may state any visitor address. `X-Real-IP`, `CF-Connecting-IP` and similar headers are believed only if you name one with `JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER`. Do that only if every declared proxy overwrites this header; a proxy that passes it on unchanged lets visitors choose their address. If a declared proxy sends only a header you have not named, failed logins are not counted, because a block would hit everybody; the settings page says so.
+
+### What do visitors see at wp-login.php?
+
+By default a short "Page not found" with status 404. In the settings you can choose the 404 page of your theme or a redirect to the home page instead.
+
+### Do REST API, AJAX and WooCommerce keep working?
+
+Yes. The REST API, `admin-ajax.php`, `admin-post.php` and the AJAX requests of WooCommerce are not blocked. The login, registration and password forms of WooCommerce stay where they are; failed logins there are counted like all others.
 
 ### Are wp-admin/load-scripts.php and load-styles.php still reachable?
 
-Yes, and no plugin can change that. Both files deliberately **do not load WordPress** — they `require` only `noop.php`, `script-loader.php` and `version.php` — so no hook, filter or `init` callback ever runs for them. They are the one pair of wp-admin URLs this plugin cannot mask.
+With WordPress 7.2 and later this no longer matters: both files answer every request with `410 Gone`.
 
-What they leak is modest: a bare request returns an empty 200, and a crafted one serves concatenated WordPress core scripts. Neither reveals the custom login slug or whether an account exists; it only confirms that the site runs WordPress, which the REST API and `/wp-includes/` assets already do.
+Before WordPress 7.2 they are, and no plugin can change that, because both files do not load WordPress. They serve concatenated core scripts and reveal neither your slug nor any account. If you want them gone, do it in the web server. Only wp-admin uses them, so restricting them to logged-in sessions is safe.
 
-If you still want them gone, it has to happen in the web server, above PHP. Both files are used **only by wp-admin**, and only when script concatenation is on (`CONCATENATE_SCRIPTS`); the front end never requests them. Restricting them to logged-in sessions is therefore safe:
-
-**nginx**
+nginx - the check has to be in the block that runs PHP, so copy the `fastcgi_*` lines from your existing one:
 
 ```nginx
 location ~ ^/wp-admin/load-(scripts|styles)\.php$ {
@@ -302,11 +305,12 @@ location ~ ^/wp-admin/load-(scripts|styles)\.php$ {
         return 404;
     }
     include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
     fastcgi_pass unix:/run/php/php-fpm.sock;
 }
 ```
 
-**Apache (.htaccess in wp-admin/)**
+Apache, `.htaccess` in `wp-admin/`:
 
 ```apache
 <FilesMatch "^load-(scripts|styles)\.php$">
@@ -316,177 +320,166 @@ location ~ ^/wp-admin/load-(scripts|styles)\.php$ {
 </FilesMatch>
 ```
 
-Test the admin area afterwards with a cleared cache: if the rule is wrong, wp-admin loses its stylesheets and scripts.
+### Do mails contain the right links?
 
-### Does this affect WordPress REST API or AJAX?
+Yes. Password reset mails and the welcome mails for new users and sites use your login URL. Two kinds of mail deliberately contain `wp-login.php`: confirmations of privacy requests, because they go to people who need not know your slug, and the recovery link WordPress sends after a fatal error, because WordPress processes it only there. Both links work.
 
-**No.** The plugin intelligently detects and allows:
+### Can I use fail2ban?
 
-- WordPress REST API requests
-- Admin AJAX calls (`admin-ajax.php`)
-- WooCommerce AJAX requests
-- Other legitimate background requests
+Yes. Set `JPKCOM_HIDE_LOGIN_LOG_BLOCKS`, and the PHP error log gets a line such as `[JPKCom Hide Login] blocked ip=203.0.113.7 duration=600 level=1` for every block. A filter for it:
 
-Only direct browser access to `wp-login.php` and `wp-admin` is blocked for non-logged-in users.
-
-### Is it compatible with WooCommerce?
-
-**Yes!** The plugin includes special compatibility for WooCommerce:
-
-- My Account login forms work correctly
-- Login/logout redirects are properly handled
-- Checkout login is not affected
-- WooCommerce AJAX requests are never blocked
-
-### Can I customize the number of attempts or block duration?
-
-**Yes!** All brute force protection thresholds are fully customizable:
-
-Navigate to **Settings → Hide Login** and scroll to **Brute Force Protection Settings** to configure:
-
-- **Maximum Login Attempts** (1-100) - Default: 5
-- **Attempt Window** (1-3600 seconds) - Default: 60 seconds
-- **Block Duration** (1-86400 seconds / 24 hours) - Default: 600 seconds (10 minutes)
-
-You can also configure these settings via WP-CLI:
-
-```bash
-wp jpkcom-hide-login protection max-attempts 10
-wp jpkcom-hide-login protection attempt-window 120
-wp jpkcom-hide-login protection block-duration 1800
+```ini
+[Definition]
+failregex = \[JPKCom Hide Login\] blocked ip=<ADDR> duration=
 ```
 
-### Does this plugin modify core WordPress files?
+### Does the plugin store personal data?
 
-**No.** The plugin uses only WordPress hooks and filters. It does not modify:
-- `wp-login.php`
-- `wp-admin` files
-- Core WordPress files
+Failed logins are counted with salted hashes of address and user name, which expire with the attempt window. Blocked addresses are stored in plain text until the block ends, at most 24 hours with the default settings, so that administrators can see them. Whitelisted addresses stay until you remove them. Under **Settings → Privacy** you find a suggested text for your privacy policy.
 
-This means WordPress updates are completely safe and won't break the plugin.
+### What happens to my settings if I delete the plugin?
 
-### Can I override default values in wp-config.php?
+They stay, so that a reinstallation uses the same slug. Enable **Delete all settings** beforehand if you want them removed.
 
-**Yes!** Add these constants to `wp-config.php` (before `/* That's all, stop editing! */`):
+### Can I use it together with other security plugins?
 
-```php
-// Custom default login slug
-define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-secret-login' );
-
-// Custom option name for per-site slug
-define( 'JPKCOM_HIDE_LOGIN_OPTION', 'my_custom_login_slug' );
-
-// Custom option name for network slug (Multisite)
-define( 'JPKCOM_HIDE_LOGIN_NETWORK_OPTION', 'my_network_login_slug' );
-```
-
-### Will this affect password reset emails?
-
-**No.** Password reset emails automatically use the custom login URL. When users click the reset link, they're redirected to your custom slug with the reset token intact.
-
-### Can I use this with other security plugins?
-
-**Generally yes**, but avoid using multiple plugins that:
-- Also hide the login URL (conflict)
-- Implement their own brute force protection (may interfere)
-
-Compatible with:
-- Wordfence (disable Login Security features)
-- Sucuri Security
-- iThemes Security (disable Login URL changing)
-- All in One WP Security (disable Login Page changing)
+Generally yes, but only one plugin should hide the login URL, and only one should limit login attempts. The rest can be combined, for example [jpkcom-harden-trim](https://github.com/JPKCom/jpkcom-harden-trim).
 
 ---
 
 ### Troubleshooting
 
-#### Login page shows a white screen
+#### The login page shows 404
 
-This usually means there's a PHP error. Check your error logs:
+Open `https://yourdomain.com/?your-slug`. If that works, the rewrite rules are missing: go to **Settings → Permalinks** and click **Save Changes**.
 
-1. Enable debugging in `wp-config.php`:
-   ```php
-   define( 'WP_DEBUG', true );
-   define( 'WP_DEBUG_LOG', true );
-   define( 'WP_DEBUG_DISPLAY', false );
-   ```
-2. Check `/wp-content/debug.log` for errors
-3. Report any errors to the plugin support
+#### The login page reloads without an error
 
-#### Settings page doesn't save changes
+Usually the login page is cached. The plugin tells caches not to store it, but some caches in front of WordPress ignore that: exclude your slug there.
 
-1. Check that you have `manage_options` capability
-2. Verify the slug doesn't conflict with existing pages
-3. Check for JavaScript errors in browser console
-4. Temporarily disable other plugins to identify conflicts
+#### The login URL shows up somewhere public
 
-#### Logged in but still see 404 on wp-admin
+Run `wp jpkcom-hide-login check`, or search the source code of your pages for the slug. Usually it is a login link in a menu, a widget (**Meta**, **Login/out** block) or the theme.
 
-This shouldn't happen. Possible causes:
+#### A page of another plugin used to lead visitors to the login page and now shows 404
 
-1. Browser cache - Clear your browser cache and cookies
-2. Plugin conflict - Temporarily disable other security plugins
-3. Permalink structure - Go to **Settings → Permalinks** and click **Save Changes**
+The plugin stops such redirects because they disclose the login URL. The only exception is a home page that asks for a login, as on a members' site. If you want all pages to lead to the login and accept that the address becomes known:
 
-#### After logout, redirected to 404 page
+```php
+add_filter( 'jpkcom_hide_login_block_auth_redirect', '__return_false' );
+```
 
-The logout redirect should automatically use the custom login URL. If not:
+#### Something else does not work
 
-1. Check if any other plugin is filtering `logout_redirect`
-2. Temporarily disable other plugins
-3. Report the issue with details about your WordPress version and active plugins
+Set `define( 'WP_DEBUG_LOG', true );` and `define( 'WP_DEBUG', true );` in `wp-config.php` and look into `/wp-content/debug.log`. Please report problems on [GitHub](https://github.com/JPKCom/jpkcom-hide-login/issues), without your login URL.
 
 ---
 
 ### Technical Details
 
-#### Architecture
-
-The plugin uses a modular, object-oriented architecture:
+#### Files
 
 ```
 jpkcom-hide-login/
-├── jpkcom-hide-login.php          # Bootstrap & initialization
+├── jpkcom-hide-login.php          # Bootstrap
+├── uninstall.php                  # Removes data when the plugin is deleted
 └── includes/
-    ├── class-ip-manager.php       # IP whitelist/blocklist management
-    ├── class-login-protection.php # Brute force protection
-    ├── class-mask-login.php       # Login URL masking
-    ├── class-admin-settings.php   # Admin interface
+    ├── class-settings.php         # Options and short-lived data
+    ├── class-slug.php             # Which slug applies, validation, login URL
+    ├── class-ip-manager.php       # Visitor address, whitelist, blocks
+    ├── class-login-protection.php # Counting and blocking
+    ├── class-mask-login.php       # Serving and hiding the login page
+    ├── class-health.php           # Self-test, warnings, Site Health
+    ├── class-admin-settings.php   # Settings pages
+    ├── class-wp-cli.php           # WP-CLI commands
     └── class-plugin-updater.php   # GitHub-based updates
 ```
 
-#### Database Usage
+#### Database
 
-The plugin uses WordPress options and transients:
+Options start with `jpkcom_hide_login_`. On Multisite all except the slug, the activation notice and the self-test result of a site are network options.
 
-**Options:**
-- `jpkcom_hide_login_slug` - Per-site custom slug
-- `jpkcom_hide_login_network_slug` - Network-wide slug (Multisite)
-- `jpkcom_hide_login_ip_whitelist` - Array of whitelisted IPs
-- `jpkcom_hide_login_notice_shown` - First-time activation notice flag
+- `slug`, `network_slug` - login slug of the site and of the network
+- `max_attempts`, `attempt_window`, `block_duration`, `escalation`, `limit_reset_mails`, `xmlrpc_app_passwords_only`, `notify`, `blocked_response`, `delete_data` - settings
+- `ip_whitelist`, `whitelist_notes` - whitelist
+- `version`, `block_generation`, `selftest`, `notice_shown`, `network_notice_shown` - internal
 
-**Transients:**
-- `jpkcom_hide_login_blocked_ips` - Currently blocked IP list with expiration
-- `jpkcom_hide_login_attempts_{hash}` - Failed login attempt counters per IP
+Transients, also with this prefix, hold everything that expires: `block_…` and `block_index` (blocked addresses), `attempts_…`, `account_…`, `strikes_…`, `resets_…` (counters with hashed names), `notified` and `message_…`. Expired ones are removed once a day.
 
-**Automatic Cleanup:**
-- Expired login attempt transients are automatically cleaned up daily via WordPress Cron
-- Manual cleanup available via WP-CLI: `wp jpkcom-hide-login cleanup`
-- Deactivation only unschedules the cleanup cron event; options and transients stay in the database (there is no uninstall routine)
+#### Verifying a download
 
-#### PHP Requirements
+Every release contains a SHA-256 checksum, which the built-in updater verifies before it installs anything. Releases from 1.3.0 on also have a signed proof that the ZIP was built by the workflow of this repository:
 
-- **PHP 8.3+**
+```bash
+gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
+```
 
-#### WordPress Compatibility
+#### Requirements
 
-- **WordPress 6.9+** - Tested with latest WordPress versions
-- **Multisite** - Full support for network activation
-- **WooCommerce** - Compatible with WooCommerce 8.0+
+- PHP 8.3 or later, tested up to 8.6
+- WordPress 6.9 or later, tested up to 7.2
 
 ---
 
 ## Changelog
+
+### 1.3.0
+
+A large release: it closes several ways to find out the login URL, makes the plugin work in setups where it used to lock everybody out, and reworks the brute force protection. Settings and slug are kept.
+
+#### Please note when updating
+
+* If your proxy sends the visitor address in `CF-Connecting-IP` or `X-Real-IP` and **not** in `X-Forwarded-For`, name that header with `JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER`. Until then failed logins are not counted there, and the settings page shows a warning. Only sites that use `JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES` are affected. With Cloudflare in front of a proxy of your own, declare both
+* Failed logins are now counted for 15 minutes instead of 60 seconds, unless you have saved a value of your own or the address probably stands for many visitors (non-public addresses, Cloudflare). Repeated blocks last an hour, then a day; this can be switched off
+* Multisite: protection settings and whitelist now apply to the whole network. Those of the main site are taken over; the network settings page lists whitelist entries of other sites for review
+* Addresses that are blocked at the moment of the update are released once
+* `auth_redirect()` no longer leads anonymous visitors to the login page but answers 404, except on a home page that asks for a login. See **Troubleshooting** if a page relies on it
+
+#### Security
+
+* The login URL was disclosed to anonymous visitors by `wp-admin/customize.php`, `wp-admin/async-upload.php`, two pages of WordPress 7.2 behind `admin-ajax.php`, `wp-register.php` (also with punctuation or spaces at the end), the password form of protected posts and confirmation mails for privacy requests
+* Adding `?wc-ajax=1` to an address opened `wp-login.php` and `wp-admin` to everybody. On nginx servers without `try_files`, `/wp-login.php/admin-ajax.php` did the same
+* Behind a trusted proxy that is not Cloudflare, visitors could choose their address with the header `CF-Connecting-IP` and so switch the protection off. Exactly one header is believed now
+* Behind an undeclared proxy on the same server every visitor was exempt, because the address of the server itself is whitelisted. This exemption now applies only to direct requests
+* A successful login reset the failure counter of the address, so anyone with an account of their own could guess passwords of others without limit. Failures are now counted per account
+* IPv6 addresses are counted and blocked per /64 range instead of one by one
+* Parallel requests could overwrite each other's blocks; every block is now stored separately
+* Multisite: the counters applied per site, so every site of a network offered new attempts
+* An account that is attacked from many addresses gets stricter limits
+* Password reset mails are limited to 5 within 15 minutes per address and 20 per account
+* Blocked addresses no longer cause the server to compute password hashes
+
+#### Fixed
+
+* Nobody could log in with plain permalinks, with WordPress in a subdirectory, on subsites of a subdirectory network, or with umlauts in the slug
+* The recovery link WordPress mails after a fatal error did nothing, and fatal errors on the login page were not reported
+* Links in password reset mails broke for user names with spaces, and redirect targets with special characters were mangled
+* The network registration page was shown below a 404 page of the theme and did not accept entries; welcome mails for new sites contained `wp-login.php`
+* The language selection of the login page had no effect
+* Multisite: **Upgrade Network** reported success but left the databases of the sites at the old version
+* With a language directory in the home URL, as multilingual plugins may add it, the login form was sent to an address that does not exist
+* After a failed login, merely opening the form showed errors about empty fields, and the number of remaining attempts was wrong by one
+* The first wrong password after a block had ended renewed it
+* The redirect target after logout was overwritten even if it was not the login page
+* The lost-password page of WooCommerce was replaced by the one of WordPress
+* IPv6 addresses in the whitelist matched only in one spelling
+* Saving a slug that collides with files, directories or WordPress addresses is refused, also on the network page and in WP-CLI
+
+#### Added
+
+* Constants `JPKCOM_HIDE_LOGIN_SLUG` and `JPKCOM_HIDE_LOGIN_DISABLE` to get back in without database access
+* A self-test of the login URL and the address form `/?your-slug`, which needs no rewrite rules
+* Site Health test and warnings for the default slug, undeclared proxies, whitelist entries that cover everything and other problems
+* `wp jpkcom-hide-login check` looks for places that disclose the login URL; `blocked remove`, `--network` and `--format=json`
+* Choice of the answer for blocked requests: short message, 404 page of the theme or redirect to the home page
+* Option to accept only application passwords for XML-RPC
+* Optional notification mail, log line for fail2ban and hooks for other software
+* Unblock single addresses, notes for whitelist entries, **Add my current IP**, **E-mail the login URL to me**
+* Suggested text for the privacy policy, and an uninstall routine that removes all data if you want it to
+
+#### Changed
+
+* Releases are built only after all tests have passed, now including tests against a real WordPress 6.9 and 7.2 in four layouts, and carry a signed proof of origin
 
 ### 1.2.14
 * Fixed: `wp jpkcom-hide-login blocked clear` with nothing blocked ended with "Error: Failed to clear blocked IPs." and exit status 1, so a script or cron job that clears the list failed whenever it was empty. It now says that nothing is blocked and succeeds
