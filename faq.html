@@ -59,7 +59,13 @@ is behind a proxy or CDN. What do I have to do?</h3>
 <p>Behind a reverse proxy, a load balancer, a CDN or a container router
 WordPress sees the address of the proxy, not that of the visitor. A few
 wrong passwords from anywhere then block everybody, or nobody can be
-blocked at all. The settings page tells you if that is the case.</p>
+blocked at all. The settings page usually tells you if that is the case.
+If a proxy with a public address outside Cloudflare sends only
+<code>X-Forwarded-For</code>, you get a hint instead of a warning,
+because anybody can send that header. A proxy that sends no such header
+at all cannot be recognised. So check under <strong>IP
+Whitelist</strong> whether <strong>Your Current IP</strong> really is
+your own address.</p>
 <p>The best solution is to let the web server restore the visitor
 address (<code>mod_remoteip</code> for Apache,
 <code>ngx_http_realip_module</code> for nginx). Everything in WordPress
@@ -144,14 +150,21 @@ for every block. A filter for it:</p>
 <div class="sourceCode" id="cb8"><pre
 class="sourceCode ini"><code class="sourceCode ini"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[Definition]</span></span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="dt">failregex </span><span class="ot">=</span><span class="st"> \[JPKCom Hide Login\] blocked ip=&lt;ADDR&gt; duration=</span></span></code></pre></div>
+<p>Set <code>maxretry = 1</code> in the jail. The plugin writes one line
+per block, not per failed login, so with the usual default of 5 fail2ban
+would practically never ban anyone.</p>
 <h3 id="does-the-plugin-store-personal-data">Does the plugin store
 personal data?</h3>
 <p>Failed logins are counted with salted hashes of address and user
 name, which expire with the attempt window. Blocked addresses are stored
-in plain text until the block ends, at most 24 hours with the default
-settings, so that administrators can see them. Whitelisted addresses
-stay until you remove them. Under <strong>Settings → Privacy</strong>
-you find a suggested text for your privacy policy.</p>
+in plain text for the duration of the block, at most 24 hours with the
+default settings, so that administrators can see them. Expired entries
+are deleted by an hourly cleanup. Whitelisted addresses stay until you
+remove them. With <code>JPKCOM_HIDE_LOGIN_LOG_BLOCKS</code> blocked
+addresses are also written to the PHP error log, and the optional
+notification mail names addresses that were blocked repeatedly. Under
+<strong>Settings → Privacy</strong> you find a suggested text for your
+privacy policy.</p>
 <h3 id="what-happens-to-my-settings-if-i-delete-the-plugin">What happens
 to my settings if I delete the plugin?</h3>
 <p>They stay, so that a reinstallation uses the same slug. Enable
@@ -234,9 +247,9 @@ whitelist</li>
 <p>Transients, also with this prefix, hold everything that expires:
 <code>block_…</code> and <code>block_index</code> (blocked addresses),
 <code>attempts_…</code>, <code>account_…</code>, <code>strikes_…</code>,
-<code>resets_…</code> (counters with hashed names),
-<code>notified</code> and <code>message_…</code>. Expired ones are
-removed once a day.</p>
+<code>resets_…</code>, <code>tried_…</code> (counters with hashed
+names), <code>notified</code> and <code>message_…</code>. Expired ones
+are removed every hour.</p>
 <h4 id="verifying-a-download">Verifying a download</h4>
 <p>Every release contains a SHA-256 checksum, which the built-in updater
 verifies before it installs anything. Releases from 1.3.0 on also have a

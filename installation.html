@@ -129,6 +129,20 @@ subscriber has at least that many</li>
 attempt window, from whatever addresses, every address that fails twice
 on it is blocked. Addresses that stand for many visitors are excepted.
 The account itself is never locked</li>
+<li>Wrong application passwords at the REST API have a counter of their
+own. When the maximum is reached, the address cannot use application
+passwords there for the block duration; the login page stays open, and
+the address does not appear in the list of blocks. Only
+<em>different</em> passwords for an existing account count, and the
+first one per account is free, so a directory password that the browser
+sends with every request, or a client with a revoked password, does no
+harm</li>
+<li>An address blocked at the login page cannot use application
+passwords at the REST API either, unless it seems to stand for many
+visitors. Public content stays available. A forwarding header can make
+an address seem so, which avoids both limits at the REST API, but never
+the block at the login page; application passwords are too long to be
+guessed in any case</li>
 <li>Blocked addresses are listed with their remaining time and can be
 unblocked one by one or all at once</li>
 </ul>
@@ -187,7 +201,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="
 <span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login protection blocked-response theme</span>
 <span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login protection delete-data 1</span>
 <span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove expired data now (also runs once a day)</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove expired data now (also runs every hour)</span></span>
 <span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login cleanup</span></code></pre></div>
 <h4 id="constants-in-wp-config.php">Constants in wp-config.php</h4>
 <p>Add them before the line

@@ -99,7 +99,7 @@
 https://github.com/JPKCom/jpkcom-hide-login<br />
 <strong>Description:</strong> Rename wp-login.php to a custom slug, with
 brute force protection and IP whitelist management.<br />
-<strong>Version:</strong> 1.3.0<br />
+<strong>Version:</strong> 1.3.1<br />
 <strong>Author:</strong> Jean Pierre Kolb <a href="mailto:jpk@jpkc.com"
 class="email">jpk@jpkc.com</a><br />
 <strong>Author URI:</strong> https://www.jpkc.com/<br />
@@ -110,7 +110,7 @@ Login, Custom Login URL<br />
 <strong>Tested up to:</strong> 7.2<br />
 <strong>Requires PHP:</strong> 8.3<br />
 <strong>Network:</strong> true<br />
-<strong>Stable tag:</strong> 1.3.0<br />
+<strong>Stable tag:</strong> 1.3.1<br />
 <strong>License:</strong> GPL-2.0-or-later<br />
 <strong>License URI:</strong>
 https://www.gnu.org/licenses/gpl-2.0.html<br />
@@ -138,8 +138,9 @@ this plugin does not do</a>.</p>
 e.g. <code>/my-entrance/</code>. Also works without pretty permalinks,
 with WordPress in a subdirectory and with core in its own directory</li>
 <li><strong>Brute force protection</strong> - blocks an address after
-several failed logins, longer each time. Covers the login page, XML-RPC,
-application passwords and login forms of other plugins</li>
+several failed logins, longer each time. Covers the login page, XML-RPC
+and login forms of other plugins. Guessing application passwords at the
+REST API is limited separately</li>
 <li><strong>Attacks from many addresses</strong> - an account that is
 attacked from many addresses gets stricter limits, without ever being
 locked itself</li>
@@ -159,8 +160,8 @@ slug or one per site</li>
 <li><strong>WooCommerce</strong> - its login, logout and password forms
 keep working</li>
 <li><strong>Privacy</strong> - failed logins are counted with salted
-hashes; addresses are stored in plain text only while they are
-blocked</li>
+hashes; addresses are stored in plain text only for a block, and on the
+whitelist</li>
 </ul>
 <h3 id="how-it-works">How It Works</h3>
 <ol type="1">
@@ -330,6 +331,20 @@ subscriber has at least that many</li>
 attempt window, from whatever addresses, every address that fails twice
 on it is blocked. Addresses that stand for many visitors are excepted.
 The account itself is never locked</li>
+<li>Wrong application passwords at the REST API have a counter of their
+own. When the maximum is reached, the address cannot use application
+passwords there for the block duration; the login page stays open, and
+the address does not appear in the list of blocks. Only
+<em>different</em> passwords for an existing account count, and the
+first one per account is free, so a directory password that the browser
+sends with every request, or a client with a revoked password, does no
+harm</li>
+<li>An address blocked at the login page cannot use application
+passwords at the REST API either, unless it seems to stand for many
+visitors. Public content stays available. A forwarding header can make
+an address seem so, which avoids both limits at the REST API, but never
+the block at the login page; application passwords are too long to be
+guessed in any case</li>
 <li>Blocked addresses are listed with their remaining time and can be
 unblocked one by one or all at once</li>
 </ul>
@@ -388,7 +403,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="
 <span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login protection blocked-response theme</span>
 <span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login protection delete-data 1</span>
 <span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove expired data now (also runs once a day)</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove expired data now (also runs every hour)</span></span>
 <span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login cleanup</span></code></pre></div>
 <h4 id="constants-in-wp-config.php">Constants in wp-config.php</h4>
 <p>Add them before the line
@@ -536,7 +551,13 @@ is behind a proxy or CDN. What do I have to do?</h3>
 <p>Behind a reverse proxy, a load balancer, a CDN or a container router
 WordPress sees the address of the proxy, not that of the visitor. A few
 wrong passwords from anywhere then block everybody, or nobody can be
-blocked at all. The settings page tells you if that is the case.</p>
+blocked at all. The settings page usually tells you if that is the case.
+If a proxy with a public address outside Cloudflare sends only
+<code>X-Forwarded-For</code>, you get a hint instead of a warning,
+because anybody can send that header. A proxy that sends no such header
+at all cannot be recognised. So check under <strong>IP
+Whitelist</strong> whether <strong>Your Current IP</strong> really is
+your own address.</p>
 <p>The best solution is to let the web server restore the visitor
 address (<code>mod_remoteip</code> for Apache,
 <code>ngx_http_realip_module</code> for nginx). Everything in WordPress
@@ -621,14 +642,21 @@ for every block. A filter for it:</p>
 <div class="sourceCode" id="cb10"><pre
 class="sourceCode ini"><code class="sourceCode ini"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[Definition]</span></span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="dt">failregex </span><span class="ot">=</span><span class="st"> \[JPKCom Hide Login\] blocked ip=&lt;ADDR&gt; duration=</span></span></code></pre></div>
+<p>Set <code>maxretry = 1</code> in the jail. The plugin writes one line
+per block, not per failed login, so with the usual default of 5 fail2ban
+would practically never ban anyone.</p>
 <h3 id="does-the-plugin-store-personal-data">Does the plugin store
 personal data?</h3>
 <p>Failed logins are counted with salted hashes of address and user
 name, which expire with the attempt window. Blocked addresses are stored
-in plain text until the block ends, at most 24 hours with the default
-settings, so that administrators can see them. Whitelisted addresses
-stay until you remove them. Under <strong>Settings → Privacy</strong>
-you find a suggested text for your privacy policy.</p>
+in plain text for the duration of the block, at most 24 hours with the
+default settings, so that administrators can see them. Expired entries
+are deleted by an hourly cleanup. Whitelisted addresses stay until you
+remove them. With <code>JPKCOM_HIDE_LOGIN_LOG_BLOCKS</code> blocked
+addresses are also written to the PHP error log, and the optional
+notification mail names addresses that were blocked repeatedly. Under
+<strong>Settings → Privacy</strong> you find a suggested text for your
+privacy policy.</p>
 <h3 id="what-happens-to-my-settings-if-i-delete-the-plugin">What happens
 to my settings if I delete the plugin?</h3>
 <p>They stay, so that a reinstallation uses the same slug. Enable
@@ -711,9 +739,9 @@ whitelist</li>
 <p>Transients, also with this prefix, hold everything that expires:
 <code>block_…</code> and <code>block_index</code> (blocked addresses),
 <code>attempts_…</code>, <code>account_…</code>, <code>strikes_…</code>,
-<code>resets_…</code> (counters with hashed names),
-<code>notified</code> and <code>message_…</code>. Expired ones are
-removed once a day.</p>
+<code>resets_…</code>, <code>tried_…</code> (counters with hashed
+names), <code>notified</code> and <code>message_…</code>. Expired ones
+are removed every hour.</p>
 <h4 id="verifying-a-download">Verifying a download</h4>
 <p>Every release contains a SHA-256 checksum, which the built-in updater
 verifies before it installs anything. Releases from 1.3.0 on also have a
@@ -728,7 +756,31 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href=
 </ul>
 <hr />
 <h2 id="changelog">Changelog</h2>
-<h3 id="section">1.3.0</h3>
+<h3 id="section">1.3.1</h3>
+<p>Completes the brute force protection of 1.3.0. No settings change,
+and there is nothing to do when updating.</p>
+<ul>
+<li><strong>Added:</strong> guessing application passwords at the REST
+API is limited. After too many wrong ones the address cannot use
+application passwords there for the block duration; the login page is
+not affected. Sending the same wrong credentials over and over does not
+count, so directory passwords and clients with a revoked password do no
+harm</li>
+<li><strong>Changed:</strong> an address blocked at the login page
+cannot use application passwords at the REST API either. Up to 1.3.0
+that applied only to XML-RPC. Addresses that stand for many visitors are
+excepted</li>
+<li><strong>Added:</strong> the settings page gives a hint if a request
+names another public address only in <code>X-Forwarded-For</code>, which
+may mean an undeclared proxy</li>
+<li><strong>Changed:</strong> expired blocks and counters are deleted
+from the database every hour instead of once a day, and expired
+addresses also leave the list of blocks</li>
+<li><strong>Documentation:</strong> fail2ban needs
+<code>maxretry = 1</code>; what the settings page can and cannot
+recognise about proxies; where blocked addresses are stored</li>
+</ul>
+<h3 id="section-1">1.3.0</h3>
 <p>A large release: it closes several ways to find out the login URL,
 makes the plugin work in setups where it used to lock everybody out, and
 reworks the brute force protection. Settings and slug are kept.</p>
@@ -846,7 +898,7 @@ removes all data if you want it to</li>
 tests against a real WordPress 6.9 and 7.2 in four layouts, and carry a
 signed proof of origin</li>
 </ul>
-<h3 id="section-1">1.2.14</h3>
+<h3 id="section-2">1.2.14</h3>
 <ul>
 <li>Fixed: <code>wp jpkcom-hide-login blocked clear</code> with nothing
 blocked ended with “Error: Failed to clear blocked IPs.” and exit status
@@ -865,7 +917,7 @@ release package, which would have replaced the working tree. WordPress
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.2 (tested
 against 7.2-RC6), and tested with WP-CLI 3.0.1</li>
 </ul>
-<h3 id="section-2">1.2.13</h3>
+<h3 id="section-3">1.2.13</h3>
 <ul>
 <li>Changed: with <code>WP_DEBUG</code> on, updater messages in the
 debug log now read <code>JPKCom Plugin Updater: …</code> like those of
@@ -883,7 +935,7 @@ the 1.2.7 statement that every finding except
 <code>plugin_updater_detected</code> was cleared no longer applies to
 the updater</li>
 </ul>
-<h3 id="section-3">1.2.12</h3>
+<h3 id="section-4">1.2.12</h3>
 <ul>
 <li>Added: updates for inactive JPKCom plugins. WordPress never runs the
 code of a deactivated plugin, so its own updater never ran and it was
@@ -906,14 +958,14 @@ the renamed folder. Update information is fetched only for users who can
 update plugins, in WordPress’s update cron and in WP-CLI, never for
 anonymous visitors</li>
 </ul>
-<h3 id="section-4">1.2.11</h3>
+<h3 id="section-5">1.2.11</h3>
 <ul>
 <li>Added: a plugin icon. The update manifest now points WordPress to
 the JPKCom logo, so the Updates screen (Dashboard → Updates) shows it
 next to this plugin instead of the generic pattern wordpress.org
 generates from the slug</li>
 </ul>
-<h3 id="section-5">1.2.10</h3>
+<h3 id="section-6">1.2.10</h3>
 <ul>
 <li>Security: the plugin header now carries
 <code>Update URI: https://github.com/JPKCom/jpkcom-hide-login</code>.
@@ -928,7 +980,7 @@ fetches the manifest once instead of once per site; on a single site
 nothing changes. The old per-site entries expire on their own within a
 day</li>
 </ul>
-<h3 id="section-6">1.2.9</h3>
+<h3 id="section-7">1.2.9</h3>
 <ul>
 <li>Changed: the update manifest generator now defaults a missing
 <code>Network:</code> header to false instead of true, matching
@@ -942,7 +994,7 @@ repository are now English throughout, and the developer notes in
 <code>CLAUDE.md</code> were translated and trimmed. No effect on the
 shipped plugin</li>
 </ul>
-<h3 id="section-7">1.2.8</h3>
+<h3 id="section-8">1.2.8</h3>
 <ul>
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.1</li>
 <li>Changed: the bundled updater’s runtime floor now matches the
@@ -956,7 +1008,7 @@ and <code>tested</code> now say 6.9 and 7.1. They only apply when the
 README metadata cannot be read, but a stale fallback would have
 published a minimum the plugin no longer supports</li>
 </ul>
-<h3 id="section-8">1.2.7</h3>
+<h3 id="section-9">1.2.7</h3>
 <ul>
 <li><strong>Fixed:</strong> a block renewed itself for as long as anyone
 kept trying. A rejected attempt still fired
@@ -1022,14 +1074,14 @@ constant (default off). It used to write ~10 lines per request on any
 <code>$_GET</code> of every login attempt — password-reset keys
 included</li>
 </ul>
-<h3 id="section-9">1.2.6</h3>
+<h3 id="section-10">1.2.6</h3>
 <ul>
 <li>Changed: the plugin banners
 (<code>assets/banner-1544x500.avif</code>,
 <code>assets/banner-772x250.avif</code>) are now a plain
 <code>#3c4955</code> surface with no lettering</li>
 </ul>
-<h3 id="section-10">1.2.5</h3>
+<h3 id="section-11">1.2.5</h3>
 <ul>
 <li><strong>Security:</strong> the client IP is now taken from
 <code>REMOTE_ADDR</code>; <code>X-Forwarded-For</code>,
@@ -1067,7 +1119,7 @@ upgrade</li>
 regression tests for every issue above, each written to fail against the
 previous implementation. Run in CI on every pull request</li>
 </ul>
-<h3 id="section-11">1.2.4</h3>
+<h3 id="section-12">1.2.4</h3>
 <ul>
 <li>Security: update packages are now verified <em>before</em>
 installation — the verified file is handed to WordPress instead of being
@@ -1092,14 +1144,14 @@ instead of being retried on every admin request</li>
 <li>Added: CI workflow on every pull request (PHP lint, named-argument
 check, YAML validation, action-pinning guard)</li>
 </ul>
-<h3 id="section-12">1.2.3 (2026-06-16)</h3>
+<h3 id="section-13">1.2.3 (2026-06-16)</h3>
 <ul>
 <li>Raised the minimum WordPress version to 6.9 and “Tested up to” to
 WordPress 7.0</li>
 <li>Switched license metadata to the SPDX identifier
 <code>GPL-2.0-or-later</code> with the HTTPS license URI</li>
 </ul>
-<h3 id="section-13">1.2.2 (2026-06-16)</h3>
+<h3 id="section-14">1.2.2 (2026-06-16)</h3>
 <ul>
 <li>Security: updater prefers an exact match against the manifest
 <code>download_url</code> over the slug heuristic, so a tampered
@@ -1116,7 +1168,7 @@ completing the <code>no_update</code> transient entry
 (<code>new_version</code>, <code>package</code>, <code>tested</code>,
 <code>requires_php</code>)</li>
 </ul>
-<h3 id="section-14">1.2.1 (2026-03-13)</h3>
+<h3 id="section-15">1.2.1 (2026-03-13)</h3>
 <h4 id="fixed-1">Fixed</h4>
 <ul>
 <li><strong>ZIP-Upload Fix</strong> - Manual ZIP uploads via WP-Admin no
@@ -1125,7 +1177,7 @@ longer fail with “invalid URL” error during checksum verification</li>
 creates ZIP with top-level plugin folder, ensuring WordPress correctly
 recognizes updates</li>
 </ul>
-<h3 id="section-15">1.2.0 (2025-11-12)</h3>
+<h3 id="section-16">1.2.0 (2025-11-12)</h3>
 <h4 id="added-1">Added</h4>
 <ul>
 <li><strong>IP Whitelist Management</strong> - Add trusted IPs that will
@@ -1154,7 +1206,7 @@ via <code>wp jpkcom-hide-login cleanup</code></li>
 management for all plugin features</li>
 </ul>
 <p>…</p>
-<h3 id="section-16">1.0.0 (2024-11-30)</h3>
+<h3 id="section-17">1.0.0 (2024-11-30)</h3>
 <ul>
 <li>Initial Release</li>
 <li>Basic login URL masking</li>

@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.3.0  
+**Version:** 1.3.1  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.3.0  
+**Stable tag:** 1.3.1  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -32,7 +32,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 ### Key Features
 
 - **Custom login URL** - replaces `wp-login.php` with your own slug, e.g. `/my-entrance/`. Also works without pretty permalinks, with WordPress in a subdirectory and with core in its own directory
-- **Brute force protection** - blocks an address after several failed logins, longer each time. Covers the login page, XML-RPC, application passwords and login forms of other plugins
+- **Brute force protection** - blocks an address after several failed logins, longer each time. Covers the login page, XML-RPC and login forms of other plugins. Guessing application passwords at the REST API is limited separately
 - **Attacks from many addresses** - an account that is attacked from many addresses gets stricter limits, without ever being locked itself
 - **Password reset limit** - at most 5 reset mails within 15 minutes per address
 - **IP whitelist** - single addresses and CIDR ranges, IPv4 and IPv6, with notes
@@ -41,7 +41,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 - **WP-CLI** - everything can be managed on the command line, with JSON output
 - **Multisite** - network-wide protection, network-wide slug or one per site
 - **WooCommerce** - its login, logout and password forms keep working
-- **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only while they are blocked
+- **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only for a block, and on the whitelist
 
 ### How It Works
 
@@ -117,6 +117,8 @@ Your login URL is then `https://yourdomain.com/your-slug/`. The form `https://yo
 - Addresses that are not public, and those of Cloudflare servers, usually belong to a proxy that stands for many visitors and is not declared. For them the attempt window is 60 seconds as long as you have not changed it, and repeated blocks do not get longer
 - IPv6 addresses are counted and blocked per /64 range, because every subscriber has at least that many
 - If one account has 20 failed logins (4 × the maximum) within one attempt window, from whatever addresses, every address that fails twice on it is blocked. Addresses that stand for many visitors are excepted. The account itself is never locked
+- Wrong application passwords at the REST API have a counter of their own. When the maximum is reached, the address cannot use application passwords there for the block duration; the login page stays open, and the address does not appear in the list of blocks. Only *different* passwords for an existing account count, and the first one per account is free, so a directory password that the browser sends with every request, or a client with a revoked password, does no harm
+- An address blocked at the login page cannot use application passwords at the REST API either, unless it seems to stand for many visitors. Public content stays available. A forwarding header can make an address seem so, which avoids both limits at the REST API, but never the block at the login page; application passwords are too long to be guessed in any case
 - Blocked addresses are listed with their remaining time and can be unblocked one by one or all at once
 
 #### IP whitelist
@@ -170,7 +172,7 @@ wp jpkcom-hide-login protection notify 1
 wp jpkcom-hide-login protection blocked-response theme
 wp jpkcom-hide-login protection delete-data 1
 
-# Remove expired data now (also runs once a day)
+# Remove expired data now (also runs every hour)
 wp jpkcom-hide-login cleanup
 ```
 
@@ -266,7 +268,7 @@ Do not edit the whitelist via SQL. `jpkcom_hide_login_ip_whitelist` is a seriali
 
 ### My site is behind a proxy or CDN. What do I have to do?
 
-Behind a reverse proxy, a load balancer, a CDN or a container router WordPress sees the address of the proxy, not that of the visitor. A few wrong passwords from anywhere then block everybody, or nobody can be blocked at all. The settings page tells you if that is the case.
+Behind a reverse proxy, a load balancer, a CDN or a container router WordPress sees the address of the proxy, not that of the visitor. A few wrong passwords from anywhere then block everybody, or nobody can be blocked at all. The settings page usually tells you if that is the case. If a proxy with a public address outside Cloudflare sends only `X-Forwarded-For`, you get a hint instead of a warning, because anybody can send that header. A proxy that sends no such header at all cannot be recognised. So check under **IP Whitelist** whether **Your Current IP** really is your own address.
 
 The best solution is to let the web server restore the visitor address (`mod_remoteip` for Apache, `ngx_http_realip_module` for nginx). Everything in WordPress then sees the right one and you need no setting here.
 
@@ -333,9 +335,11 @@ Yes. Set `JPKCOM_HIDE_LOGIN_LOG_BLOCKS`, and the PHP error log gets a line such 
 failregex = \[JPKCom Hide Login\] blocked ip=<ADDR> duration=
 ```
 
+Set `maxretry = 1` in the jail. The plugin writes one line per block, not per failed login, so with the usual default of 5 fail2ban would practically never ban anyone.
+
 ### Does the plugin store personal data?
 
-Failed logins are counted with salted hashes of address and user name, which expire with the attempt window. Blocked addresses are stored in plain text until the block ends, at most 24 hours with the default settings, so that administrators can see them. Whitelisted addresses stay until you remove them. Under **Settings → Privacy** you find a suggested text for your privacy policy.
+Failed logins are counted with salted hashes of address and user name, which expire with the attempt window. Blocked addresses are stored in plain text for the duration of the block, at most 24 hours with the default settings, so that administrators can see them. Expired entries are deleted by an hourly cleanup. Whitelisted addresses stay until you remove them. With `JPKCOM_HIDE_LOGIN_LOG_BLOCKS` blocked addresses are also written to the PHP error log, and the optional notification mail names addresses that were blocked repeatedly. Under **Settings → Privacy** you find a suggested text for your privacy policy.
 
 ### What happens to my settings if I delete the plugin?
 
@@ -404,7 +408,7 @@ Options start with `jpkcom_hide_login_`. On Multisite all except the slug, the a
 - `ip_whitelist`, `whitelist_notes` - whitelist
 - `version`, `block_generation`, `selftest`, `notice_shown`, `network_notice_shown` - internal
 
-Transients, also with this prefix, hold everything that expires: `block_…` and `block_index` (blocked addresses), `attempts_…`, `account_…`, `strikes_…`, `resets_…` (counters with hashed names), `notified` and `message_…`. Expired ones are removed once a day.
+Transients, also with this prefix, hold everything that expires: `block_…` and `block_index` (blocked addresses), `attempts_…`, `account_…`, `strikes_…`, `resets_…`, `tried_…` (counters with hashed names), `notified` and `message_…`. Expired ones are removed every hour.
 
 #### Verifying a download
 
@@ -422,6 +426,16 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 ---
 
 ## Changelog
+
+### 1.3.1
+
+Completes the brute force protection of 1.3.0. No settings change, and there is nothing to do when updating.
+
+* **Added:** guessing application passwords at the REST API is limited. After too many wrong ones the address cannot use application passwords there for the block duration; the login page is not affected. Sending the same wrong credentials over and over does not count, so directory passwords and clients with a revoked password do no harm
+* **Changed:** an address blocked at the login page cannot use application passwords at the REST API either. Up to 1.3.0 that applied only to XML-RPC. Addresses that stand for many visitors are excepted
+* **Added:** the settings page gives a hint if a request names another public address only in `X-Forwarded-For`, which may mean an undeclared proxy
+* **Changed:** expired blocks and counters are deleted from the database every hour instead of once a day, and expired addresses also leave the list of blocks
+* **Documentation:** fail2ban needs `maxretry = 1`; what the settings page can and cannot recognise about proxies; where blocked addresses are stored
 
 ### 1.3.0
 

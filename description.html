@@ -14,8 +14,9 @@ this plugin does not do</a>.</p>
 e.g. <code>/my-entrance/</code>. Also works without pretty permalinks,
 with WordPress in a subdirectory and with core in its own directory</li>
 <li><strong>Brute force protection</strong> - blocks an address after
-several failed logins, longer each time. Covers the login page, XML-RPC,
-application passwords and login forms of other plugins</li>
+several failed logins, longer each time. Covers the login page, XML-RPC
+and login forms of other plugins. Guessing application passwords at the
+REST API is limited separately</li>
 <li><strong>Attacks from many addresses</strong> - an account that is
 attacked from many addresses gets stricter limits, without ever being
 locked itself</li>
@@ -35,8 +36,8 @@ slug or one per site</li>
 <li><strong>WooCommerce</strong> - its login, logout and password forms
 keep working</li>
 <li><strong>Privacy</strong> - failed logins are counted with salted
-hashes; addresses are stored in plain text only while they are
-blocked</li>
+hashes; addresses are stored in plain text only for a block, and on the
+whitelist</li>
 </ul>
 <h3 id="how-it-works">How It Works</h3>
 <ol type="1">
