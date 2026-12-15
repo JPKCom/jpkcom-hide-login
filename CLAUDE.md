@@ -602,27 +602,31 @@ Ensure user has `manage_options` capability. Network admins should access networ
 
 ## Emergency Recovery
 
-If locked out completely:
+If locked out completely (user-facing version: FAQ in `README.md`, keep both in step):
 
-### Method 1: Database Access
+### Method 1: WP-CLI
+```bash
+wp jpkcom-hide-login get-slug
+wp jpkcom-hide-login set-slug my-secure-login
+wp jpkcom-hide-login blocked clear
+wp jpkcom-hide-login whitelist add YOUR.IP.ADDRESS
+```
+
+### Method 2: Database Access
 ```sql
--- View current slug
+-- View current slug (no row: the default slug applies)
 SELECT option_value FROM wp_options WHERE option_name = 'jpkcom_hide_login_slug';
 
 -- Reset to default
 UPDATE wp_options SET option_value = 'jpkcom-login' WHERE option_name = 'jpkcom_hide_login_slug';
 
--- Clear all blocks
-DELETE FROM wp_options WHERE option_name LIKE 'jpkcom_hide_login_blocked_ips';
-
--- Add current IP to whitelist
-UPDATE wp_options SET option_value = '["YOUR.IP.HERE"]' WHERE option_name = 'jpkcom_hide_login_ip_whitelist';
+-- Clear all blocks (the list is a transient; no effect with a persistent object cache)
+DELETE FROM wp_options WHERE option_name IN ('_transient_jpkcom_hide_login_blocked_ips', '_transient_timeout_jpkcom_hide_login_blocked_ips');
 ```
 
-### Method 2: wp-config.php
-```php
-define('JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'emergency-access');
-```
+Never document editing `jpkcom_hide_login_ip_whitelist` via SQL: it is a serialized PHP array, and a JSON value makes every entry ineffective.
+
+`JPKCOM_HIDE_LOGIN_DEFAULT_SLUG` is not a recovery method: it only changes the default and has no effect once a slug is stored. On Multisite, the network slug takes priority over the per-site slug.
 
 ### Method 3: Disable Plugin
 Rename plugin folder via FTP:

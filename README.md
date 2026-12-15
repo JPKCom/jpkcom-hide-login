@@ -106,6 +106,7 @@ Your new login URL will be: `https://yourdomain.com/your-custom-slug/`
 **Automatic Protection** - Fully customizable!
 
 - Default settings: **5 failed login attempts** within **60 seconds** blocks the IP for **10 minutes**
+- Every failed attempt restarts the 60-second window; the counter is reset after 60 seconds without a failed attempt or by a successful login
 - **Customize thresholds** via admin interface: max attempts, attempt window, and block duration
 - Blocked IPs are shown in the admin interface with expiration times
 - View currently blocked IPs under **Currently Blocked IPs** section
@@ -231,7 +232,17 @@ If you changed the slug in the settings, use your custom URL instead.
 
 1. **Check your admin bar** (if still logged in) - go to Settings → Hide Login
 2. **Check your browser bookmarks** for the saved login URL
-3. **Disable the plugin via FTP** - rename the folder:
+3. **Use WP-CLI** to show the current slug or set a new one:
+   ```bash
+   wp jpkcom-hide-login get-slug
+   wp jpkcom-hide-login set-slug my-secure-login
+   ```
+4. **Read the slug from the database** (adjust the table prefix `wp_`):
+   ```sql
+   SELECT option_value FROM wp_options WHERE option_name = 'jpkcom_hide_login_slug';
+   ```
+   If the query returns no row, the default slug applies: `jpkcom-login`, or the value of `JPKCOM_HIDE_LOGIN_DEFAULT_SLUG` if you define it.
+5. **Disable the plugin via FTP** - rename the folder, then `wp-login.php` works again:
    ```
    /wp-content/plugins/jpkcom-hide-login/
    ```
@@ -239,36 +250,47 @@ If you changed the slug in the settings, use your custom URL instead.
    ```
    /wp-content/plugins/jpkcom-hide-login-disabled/
    ```
-4. **Add emergency slug to wp-config.php**:
-   ```php
-   define('JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'emergency-login');
-   ```
+
+On Multisite, a network-wide slug takes priority over the slug of the site that methods 3 and 4 show.
+
+The constant `JPKCOM_HIDE_LOGIN_DEFAULT_SLUG` in `wp-config.php` does **not** help here: it only changes the default and has no effect once a slug has been saved.
 
 ### I'm locked out due to IP blocking! How do I recover?
 
 If you're blocked after too many failed login attempts:
 
 #### Method 1: Wait 10 Minutes
-The block automatically expires after 10 minutes.
+The block automatically expires after 10 minutes (or your configured block duration).
 
-#### Method 2: Add IP to Whitelist via Database
+#### Method 2: WP-CLI
 
-Execute this SQL query in phpMyAdmin or your database tool:
+```bash
+# Lift all blocks
+wp jpkcom-hide-login blocked clear
 
-```sql
-UPDATE wp_options
-SET option_value = '["YOUR.IP.ADDRESS"]'
-WHERE option_name = 'jpkcom_hide_login_ip_whitelist';
+# Or never block your address again
+wp jpkcom-hide-login whitelist add YOUR.IP.ADDRESS
 ```
 
 Replace `YOUR.IP.ADDRESS` with your actual IP address.
 
 #### Method 3: Clear All Blocks via Database
 
+The block list is a transient, so two rows have to go. Execute this SQL query in phpMyAdmin or your database tool (adjust the table prefix `wp_`):
+
 ```sql
 DELETE FROM wp_options
-WHERE option_name = 'jpkcom_hide_login_blocked_ips';
+WHERE option_name IN (
+    '_transient_jpkcom_hide_login_blocked_ips',
+    '_transient_timeout_jpkcom_hide_login_blocked_ips'
+);
 ```
+
+This lifts the blocks of all IPs. It has no effect if the site uses a persistent object cache such as Redis, because the block list is stored there instead.
+
+Methods 2 (`blocked clear`) and 3 lift the block but not the attempt counter: another failed login within the attempt window (60 seconds by default) blocks the address again.
+
+**Do not edit the whitelist via SQL.** `jpkcom_hide_login_ip_whitelist` is a serialized PHP array; any other format, such as JSON, makes every entry ineffective.
 
 ### Can I use this plugin on Multisite?
 
@@ -284,11 +306,13 @@ Network administrators can access network settings at:
 
 They receive a **404 Not Found** error with no indication that the login page exists elsewhere. This provides better security than redirecting or showing a 403 error.
 
-After **5 attempts within 60 seconds**, the IP is blocked for **10 minutes** with no further access to the site.
+After **5 failed logins within 60 seconds**, the IP cannot log in for **10 minutes**, not even with the correct password. The rest of the site stays reachable, and sessions that are already logged in continue to work.
 
 ### Are wp-admin/load-scripts.php and load-styles.php still reachable?
 
-Yes, and no plugin can change that. Both files deliberately **do not load WordPress** — they `require` only `noop.php`, `script-loader.php` and `version.php` — so no hook, filter or `init` callback ever runs for them. They are the one pair of wp-admin URLs this plugin cannot mask.
+**WordPress 7.2 and later:** no longer relevant. Both files answer every request with `410 Gone`, with or without this plugin.
+
+**Before WordPress 7.2:** yes, and no plugin can change that. Both files deliberately **do not load WordPress** — they `require` only `noop.php`, `script-loader.php` and `version.php` — so no hook, filter or `init` callback ever runs for them. They are the one pair of wp-admin URLs this plugin cannot mask.
 
 What they leak is modest: a bare request returns an empty 200, and a crafted one serves concatenated WordPress core scripts. Neither reveals the custom login slug or whether an account exists; it only confirms that the site runs WordPress, which the REST API and `/wp-includes/` assets already do.
 
@@ -370,7 +394,7 @@ This means WordPress updates are completely safe and won't break the plugin.
 **Yes!** Add these constants to `wp-config.php` (before `/* That's all, stop editing! */`):
 
 ```php
-// Custom default login slug
+// Custom default login slug (only used as long as no slug has been saved)
 define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-secret-login' );
 
 // Custom option name for per-site slug
