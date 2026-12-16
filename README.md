@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.3.1  
+**Version:** 1.4.0  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.3.1  
+**Stable tag:** 1.4.0  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -39,6 +39,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 - **Self-test** - checks that the login URL works, switches to a form that does if the rewrite rules are missing, and reports problems in Site Health
 - **Emergency switches** - two constants in `wp-config.php` get you back in without database access
 - **WP-CLI** - everything can be managed on the command line, with JSON output
+- **Abilities API** - AI agents and other clients of administrators can ask for the status of the protection, without learning the login URL or any address
 - **Multisite** - network-wide protection, network-wide slug or one per site
 - **WooCommerce** - its login, logout and password forms keep working
 - **Privacy** - failed logins are counted with salted hashes; addresses are stored in plain text only for a block, and on the whitelist
@@ -176,6 +177,17 @@ wp jpkcom-hide-login protection delete-data 1
 wp jpkcom-hide-login cleanup
 ```
 
+#### Abilities API (AI agents, MCP)
+
+The plugin registers one read-only ability, `jpkcom-hide-login/get-status`, for the Abilities API of WordPress. It answers whether the masking is active, what the last self-test found, which settings apply, how many addresses are whitelisted and blocked, and which problems the plugin sees, for example an undeclared proxy.
+
+- **The answer contains neither the login URL nor any address**, not even in the description of a problem. The one thing it does say is whether the default slug is still in use, since that one is public knowledge anyway
+- Only administrators may run it (`manage_options`), on Multisite only network administrators (`manage_network_options`). As with every ability offered over REST, logged-in users can read its description, and anybody can find out that it exists, but not what it answers
+- It changes nothing. There is no ability that does; for that there is WP-CLI
+- Its texts are in English in every language, because agents read them
+
+`define( 'JPKCOM_HIDE_LOGIN_ABILITIES', false );` in `wp-config.php` removes it. To withdraw it only from AI agents connected through MCP, or to demand another capability, use the filters below.
+
 #### Constants in wp-config.php
 
 Add them before the line `/* That's all, stop editing! */`. None of them is required.
@@ -200,6 +212,9 @@ define( 'JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST', false );
 // Write a line to the PHP error log for every block, e.g. for fail2ban
 define( 'JPKCOM_HIDE_LOGIN_LOG_BLOCKS', true );
 
+// Do not offer the status to AI agents and other clients of the Abilities API
+define( 'JPKCOM_HIDE_LOGIN_ABILITIES', false );
+
 // Slug as long as none has been saved
 define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-entrance' );
 ```
@@ -215,6 +230,8 @@ define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-entrance' );
 | `jpkcom_hide_login_client_ip_header` | filter | Header with the visitor address |
 | `jpkcom_hide_login_trust_localhost` | filter | Whether requests from the server itself are exempt |
 | `jpkcom_hide_login_block_auth_redirect` | filter | Return `false` to let `auth_redirect()` lead visitors to the login page. Default `true`, except for a home page that asks for a login |
+| `jpkcom_hide_login_ability_capability` | filter | Capability needed to run the ability: `$capability, $ability` |
+| `jpkcom_hide_login_ability_meta` | filter | Where the ability is offered: `$meta, $ability`. `$meta['mcp']['public'] = false` withdraws it from MCP clients, `$meta['show_in_rest'] = false` from REST |
 
 ---
 
@@ -394,6 +411,7 @@ jpkcom-hide-login/
     ├── class-login-protection.php # Counting and blocking
     ├── class-mask-login.php       # Serving and hiding the login page
     ├── class-health.php           # Self-test, warnings, Site Health
+    ├── class-abilities.php        # Status for the Abilities API
     ├── class-admin-settings.php   # Settings pages
     ├── class-wp-cli.php           # WP-CLI commands
     └── class-plugin-updater.php   # GitHub-based updates
@@ -426,6 +444,14 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 ---
 
 ## Changelog
+
+### 1.4.0
+
+Nothing changes for visitors or at the login page, and there is nothing to do when updating.
+
+* **Added:** the read-only ability `jpkcom-hide-login/get-status` for the Abilities API of WordPress. AI agents and other clients of administrators can ask whether masking and brute force protection work and which problems the plugin sees. The answer contains neither the login URL nor any address. `JPKCOM_HIDE_LOGIN_ABILITIES` removes it
+* **Added:** the filters `jpkcom_hide_login_ability_capability` and `jpkcom_hide_login_ability_meta`
+* **Changed:** the warning about a whitelist entry that ends in `/0` no longer claims that it covers every address; it covers those of IPv4 or of IPv6
 
 ### 1.3.1
 

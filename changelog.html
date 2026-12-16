@@ -1,4 +1,21 @@
-<h3 id="section">1.3.1</h3>
+<h3 id="section">1.4.0</h3>
+<p>Nothing changes for visitors or at the login page, and there is
+nothing to do when updating.</p>
+<ul>
+<li><strong>Added:</strong> the read-only ability
+<code>jpkcom-hide-login/get-status</code> for the Abilities API of
+WordPress. AI agents and other clients of administrators can ask whether
+masking and brute force protection work and which problems the plugin
+sees. The answer contains neither the login URL nor any address.
+<code>JPKCOM_HIDE_LOGIN_ABILITIES</code> removes it</li>
+<li><strong>Added:</strong> the filters
+<code>jpkcom_hide_login_ability_capability</code> and
+<code>jpkcom_hide_login_ability_meta</code></li>
+<li><strong>Changed:</strong> the warning about a whitelist entry that
+ends in <code>/0</code> no longer claims that it covers every address;
+it covers those of IPv4 or of IPv6</li>
+</ul>
+<h3 id="section-1">1.3.1</h3>
 <p>Completes the brute force protection of 1.3.0. No settings change,
 and there is nothing to do when updating.</p>
 <ul>
@@ -22,7 +39,7 @@ addresses also leave the list of blocks</li>
 <code>maxretry = 1</code>; what the settings page can and cannot
 recognise about proxies; where blocked addresses are stored</li>
 </ul>
-<h3 id="section-1">1.3.0</h3>
+<h3 id="section-2">1.3.0</h3>
 <p>A large release: it closes several ways to find out the login URL,
 makes the plugin work in setups where it used to lock everybody out, and
 reworks the brute force protection. Settings and slug are kept.</p>
@@ -140,7 +157,7 @@ removes all data if you want it to</li>
 tests against a real WordPress 6.9 and 7.2 in four layouts, and carry a
 signed proof of origin</li>
 </ul>
-<h3 id="section-2">1.2.14</h3>
+<h3 id="section-3">1.2.14</h3>
 <ul>
 <li>Fixed: <code>wp jpkcom-hide-login blocked clear</code> with nothing
 blocked ended with “Error: Failed to clear blocked IPs.” and exit status
@@ -159,7 +176,7 @@ release package, which would have replaced the working tree. WordPress
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.2 (tested
 against 7.2-RC6), and tested with WP-CLI 3.0.1</li>
 </ul>
-<h3 id="section-3">1.2.13</h3>
+<h3 id="section-4">1.2.13</h3>
 <ul>
 <li>Changed: with <code>WP_DEBUG</code> on, updater messages in the
 debug log now read <code>JPKCom Plugin Updater: …</code> like those of
@@ -177,7 +194,7 @@ the 1.2.7 statement that every finding except
 <code>plugin_updater_detected</code> was cleared no longer applies to
 the updater</li>
 </ul>
-<h3 id="section-4">1.2.12</h3>
+<h3 id="section-5">1.2.12</h3>
 <ul>
 <li>Added: updates for inactive JPKCom plugins. WordPress never runs the
 code of a deactivated plugin, so its own updater never ran and it was
@@ -200,14 +217,14 @@ the renamed folder. Update information is fetched only for users who can
 update plugins, in WordPress’s update cron and in WP-CLI, never for
 anonymous visitors</li>
 </ul>
-<h3 id="section-5">1.2.11</h3>
+<h3 id="section-6">1.2.11</h3>
 <ul>
 <li>Added: a plugin icon. The update manifest now points WordPress to
 the JPKCom logo, so the Updates screen (Dashboard → Updates) shows it
 next to this plugin instead of the generic pattern wordpress.org
 generates from the slug</li>
 </ul>
-<h3 id="section-6">1.2.10</h3>
+<h3 id="section-7">1.2.10</h3>
 <ul>
 <li>Security: the plugin header now carries
 <code>Update URI: https://github.com/JPKCom/jpkcom-hide-login</code>.
@@ -222,7 +239,7 @@ fetches the manifest once instead of once per site; on a single site
 nothing changes. The old per-site entries expire on their own within a
 day</li>
 </ul>
-<h3 id="section-7">1.2.9</h3>
+<h3 id="section-8">1.2.9</h3>
 <ul>
 <li>Changed: the update manifest generator now defaults a missing
 <code>Network:</code> header to false instead of true, matching
@@ -236,7 +253,7 @@ repository are now English throughout, and the developer notes in
 <code>CLAUDE.md</code> were translated and trimmed. No effect on the
 shipped plugin</li>
 </ul>
-<h3 id="section-8">1.2.8</h3>
+<h3 id="section-9">1.2.8</h3>
 <ul>
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.1</li>
 <li>Changed: the bundled updater’s runtime floor now matches the
@@ -250,7 +267,7 @@ and <code>tested</code> now say 6.9 and 7.1. They only apply when the
 README metadata cannot be read, but a stale fallback would have
 published a minimum the plugin no longer supports</li>
 </ul>
-<h3 id="section-9">1.2.7</h3>
+<h3 id="section-10">1.2.7</h3>
 <ul>
 <li><strong>Fixed:</strong> a block renewed itself for as long as anyone
 kept trying. A rejected attempt still fired
@@ -316,14 +333,14 @@ constant (default off). It used to write ~10 lines per request on any
 <code>$_GET</code> of every login attempt — password-reset keys
 included</li>
 </ul>
-<h3 id="section-10">1.2.6</h3>
+<h3 id="section-11">1.2.6</h3>
 <ul>
 <li>Changed: the plugin banners
 (<code>assets/banner-1544x500.avif</code>,
 <code>assets/banner-772x250.avif</code>) are now a plain
 <code>#3c4955</code> surface with no lettering</li>
 </ul>
-<h3 id="section-11">1.2.5</h3>
+<h3 id="section-12">1.2.5</h3>
 <ul>
 <li><strong>Security:</strong> the client IP is now taken from
 <code>REMOTE_ADDR</code>; <code>X-Forwarded-For</code>,
@@ -361,7 +378,7 @@ upgrade</li>
 regression tests for every issue above, each written to fail against the
 previous implementation. Run in CI on every pull request</li>
 </ul>
-<h3 id="section-12">1.2.4</h3>
+<h3 id="section-13">1.2.4</h3>
 <ul>
 <li>Security: update packages are now verified <em>before</em>
 installation — the verified file is handed to WordPress instead of being
@@ -386,14 +403,14 @@ instead of being retried on every admin request</li>
 <li>Added: CI workflow on every pull request (PHP lint, named-argument
 check, YAML validation, action-pinning guard)</li>
 </ul>
-<h3 id="section-13">1.2.3 (2026-06-16)</h3>
+<h3 id="section-14">1.2.3 (2026-06-16)</h3>
 <ul>
 <li>Raised the minimum WordPress version to 6.9 and “Tested up to” to
 WordPress 7.0</li>
 <li>Switched license metadata to the SPDX identifier
 <code>GPL-2.0-or-later</code> with the HTTPS license URI</li>
 </ul>
-<h3 id="section-14">1.2.2 (2026-06-16)</h3>
+<h3 id="section-15">1.2.2 (2026-06-16)</h3>
 <ul>
 <li>Security: updater prefers an exact match against the manifest
 <code>download_url</code> over the slug heuristic, so a tampered
@@ -410,7 +427,7 @@ completing the <code>no_update</code> transient entry
 (<code>new_version</code>, <code>package</code>, <code>tested</code>,
 <code>requires_php</code>)</li>
 </ul>
-<h3 id="section-15">1.2.1 (2026-03-13)</h3>
+<h3 id="section-16">1.2.1 (2026-03-13)</h3>
 <h4 id="fixed-1">Fixed</h4>
 <ul>
 <li><strong>ZIP-Upload Fix</strong> - Manual ZIP uploads via WP-Admin no
@@ -419,7 +436,7 @@ longer fail with “invalid URL” error during checksum verification</li>
 creates ZIP with top-level plugin folder, ensuring WordPress correctly
 recognizes updates</li>
 </ul>
-<h3 id="section-16">1.2.0 (2025-11-12)</h3>
+<h3 id="section-17">1.2.0 (2025-11-12)</h3>
 <h4 id="added-1">Added</h4>
 <ul>
 <li><strong>IP Whitelist Management</strong> - Add trusted IPs that will
@@ -448,7 +465,7 @@ via <code>wp jpkcom-hide-login cleanup</code></li>
 management for all plugin features</li>
 </ul>
 <p>…</p>
-<h3 id="section-17">1.0.0 (2024-11-30)</h3>
+<h3 id="section-18">1.0.0 (2024-11-30)</h3>
 <ul>
 <li>Initial Release</li>
 <li>Basic login URL masking</li>
