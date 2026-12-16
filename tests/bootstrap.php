@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 define( 'ABSPATH', '/tmp/jpkcom-hide-login-tests/' );
 define( 'JPKCOM_HIDE_LOGIN_DEBUG', false );
-define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.3.1' );
+define( 'JPKCOM_HIDE_LOGIN_VERSION', '1.4.0' );
 define( 'JPKCOM_HIDE_LOGIN_OPTION', 'jpkcom_hide_login_slug' );
 define( 'JPKCOM_HIDE_LOGIN_NETWORK_OPTION', 'jpkcom_hide_login_network_slug' );
 define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', defined( 'DEFAULT_SLUG_TEST' ) ? DEFAULT_SLUG_TEST : 'jpkcom-login' );

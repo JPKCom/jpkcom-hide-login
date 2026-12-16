@@ -23,6 +23,7 @@ Deliberately not built: own 2FA, CAPTCHA, cloud block lists, unlock links by mai
 | `includes/class-login-protection.php` | Counting, blocking, escalation, reset-mail limit |
 | `includes/class-mask-login.php` | Serving the login page, blocking the original addresses, URL filters |
 | `includes/class-health.php` | Self-test, configuration problems, leak check, Site Health |
+| `includes/class-abilities.php` | The read-only ability `get-status` |
 | `includes/class-admin-settings.php` | Site page, network page, form handlers, notices |
 | `includes/class-wp-cli.php` | WP-CLI commands |
 | `includes/class-plugin-updater.php` | Unmodified family copy, never edit (see below) |
@@ -93,6 +94,23 @@ Every item was a real defect. `tests/integration/run.php` covers them with a rea
 - A no-op is not a failure: clearing an empty list or adding a known address exits with 0.
 - WP-CLI 3 runs `wp plugin …` / `wp theme …` in the admin context as the first administrator, so `admin_init` fires. Nothing there may redirect, exit or run the self-test under `WP_CLI`.
 
+## Abilities API
+
+One read-only ability, `jpkcom-hide-login/get-status` (since 1.4.0). Until then the plugin had none on purpose: an ability would have handed out slug and whitelist. This one is built around that objection.
+
+- **Never put the slug, the login URL or an address into the answer.** It leaves the site; an MCP client passes it on to the provider of its model. Therefore no texts from `get_problems()`: they name whitelist entries and the address of the visitor. `describe()` has texts of its own. The one deliberate exception is `default_slug`, which is only reported while the slug is the published default.
+- **A new problem in `class-health.php` needs a text in `describe()`**; `tests/test-abilities.php` finds the IDs in the source. Problem IDs are no enum in the output schema, because core rejects the whole answer over one unknown value.
+- **No writing abilities.** WP-CLI does that; an agent that is talked into whitelisting an address or changing the slug is not worth the convenience.
+- **Capability is `Settings::capability()`**, so `manage_network_options` on Multisite: settings and counts are network-wide, and a subsite admin does not see them in the dashboard either.
+- **`/…/get-status/run` answers visitors with 401**, where an unknown ability gets 404: core looks for the ability before it checks the permission. So the route tells that the plugin is active, as its files do anyway. The README says so; `JPKCOM_HIDE_LOGIN_ABILITIES` removes it.
+- **The problem `proxy` is judged by the address of the caller.** An agent on the server itself or in its network triggers it on a healthy site. That cannot be told from an undeclared local proxy, so the text says it instead of the code suppressing it.
+- **`visitor_checked`** is false under WP-CLI and cron, where `get_problems()` skips the proxy checks. Without it "no problems" would claim too much. Both use `Health::judges_visitor()`.
+- **It never runs the self-test**: that writes an option and requests the site.
+- **Input schema:** no `properties` key and `additionalProperties => false`. An empty `stdClass` is a fatal error in core for anonymous requests, since the input is validated before the permission; `[]` is no valid schema.
+- **`required_capabilities` only if `WP_Ability` knows it** (WordPress 7.2), otherwise core complains. A blank filter value falls back to the default, because core refuses the whole registration over a blank string.
+- The category `jpkcom-site` is shared with `jpkcom-harden-trim`; whoever comes first registers it, so label and description must stay the same in both.
+- Labels and descriptions stay English in all languages, as in every JPKCom plugin. Their empty `msgstr` in the `.po` files is no backlog.
+
 ## Translations
 
 Text domain `jpkcom-hide-login`; `/languages` contains `de_DE` and `de_DE_formal` as `.po`, `.mo` **and** `.l10n.php`. After changing strings:
@@ -148,8 +166,8 @@ The unit tests stub WordPress. Leaks and lock-outs that core causes only show up
 Bump the version everywhere (header `Version:` and `Stable tag:`, `JPKCOM_HIDE_LOGIN_VERSION`, and `README.md` incl. a new changelog block — this plugin has no `phpdoc.xml`; `.github/check-versions.sh` verifies all six places, in CI and against the tag), commit, then push a `v*` tag. That tag push is the only trigger, and `.github/workflows/release.yml` creates the GitHub release itself:
 
 ```bash
-git tag -a v1.3.1 -m "Release version 1.3.1"
-git push origin v1.3.1
+git tag -a v1.4.0 -m "Release version 1.4.0"
+git push origin v1.4.0
 ```
 
 Pipeline: all of `ci.yml` (called via `workflow_call`; nothing is built if it fails) → tag/version check → README metadata via Pandoc → slug-named ZIP (excludes `.git`, `.github`, `CLAUDE.md`, `tests`, `tools`, `docs`, build artefacts) → SHA256 → provenance attestation (`continue-on-error`, the updater does not use it) → upload ZIP + `.sha256` → `plugin_jpkcom-hide-login.json` manifest → deploy to `gh-pages`. Unlike the other JPKCom plugins this repo has no phpDocumentor step. ZIP and manifest must come from the same run, since the manifest's `checksum_sha256` is what the updater verifies. In `README.md`, do not start a line with `**Something:**` outside the header block: the pipeline reads such lines as metadata and writes them into JSON unescaped.

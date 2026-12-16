@@ -8,15 +8,15 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-15T19:16:59+00:00\n"
-"Project-Id-Version: JPKCom Hide Login 1.3.1\n"
+"POT-Creation-Date: 2026-12-16T08:48:08+00:00\n"
+"Project-Id-Version: JPKCom Hide Login 1.4.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/jpkcom-hide-login\n"
 "X-Domain: jpkcom-hide-login\n"
 "X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
 #: jpkcom-hide-login.php:3
-#: includes/class-health.php:490
+#: includes/class-health.php:501
 msgid "JPKCom Hide Login"
 msgstr ""
 
@@ -38,6 +38,134 @@ msgstr ""
 #. Author URI of the plugin
 #: jpkcom-hide-login.php:8
 msgid "https://www.jpkc.com/"
+msgstr ""
+
+#: includes/class-abilities.php:104
+msgid "JPKCom Site"
+msgstr ""
+
+#: includes/class-abilities.php:105
+msgid "Read-only access to how the JPKCom plugins configure this site."
+msgstr ""
+
+#: includes/class-abilities.php:121
+msgid "Get the status of the login protection"
+msgstr ""
+
+#: includes/class-abilities.php:122
+msgid "Returns whether JPKCom Hide Login hides the WordPress login page and limits failed logins on this site: whether the masking is active, the result of the last self-test of the login URL, the settings of the brute force protection, how many addresses are whitelisted and blocked, and the problems the plugin has found. Read this before advising on login security or looking for the reason why somebody cannot log in. It deliberately contains neither the login URL nor any IP address; the owner of the site finds them on the settings page of the plugin or with WP-CLI. On Multisite everything except the self-test and the masking problems applies to the whole network."
+msgstr ""
+
+#: includes/class-abilities.php:237
+msgid "The status of the login protection could not be read. The reason is a condition on the site, not the request, so repeating it unchanged will not help."
+msgstr ""
+
+#: includes/class-abilities.php:289
+msgid "The masking is switched off by the constant JPKCOM_HIDE_LOGIN_DISABLE in wp-config.php, so wp-login.php is open to everybody. The brute force protection still works."
+msgstr ""
+
+#: includes/class-abilities.php:290
+msgid "See self_test. \"failed\": the web server does not pass the short login URL on to WordPress, probably because rewrite rules are missing; the plugin uses a form of the URL that works without them, and saving the permalink settings usually repairs the rules. \"unknown\": the server could not request the login URL itself, which is common and says nothing about visitors; the owner should open it in a private window before logging out."
+msgstr ""
+
+#: includes/class-abilities.php:291
+msgid "The login URL still uses the default slug of the plugin, which is public knowledge. The owner should choose one of their own."
+msgstr ""
+
+#: includes/class-abilities.php:292
+msgid "A page or post has the same URL as the login page and cannot be opened. One of the two has to change."
+msgstr ""
+
+#: includes/class-abilities.php:293
+msgid "Only logged-in users may comment. WordPress therefore links to the login page below every post, which tells every visitor its URL."
+msgstr ""
+
+#: includes/class-abilities.php:294
+msgid "At least one whitelist entry covers all IPv4 or all IPv6 addresses. Visitors with such an address are never blocked and can open wp-login.php directly, even while mask_active is true: for them the plugin protects nothing."
+msgstr ""
+
+#: includes/class-abilities.php:295
+msgid "At least one whitelist entry covers a very large range of addresses, which are never blocked and can open wp-login.php directly. The owner should check whether that is intended."
+msgstr ""
+
+#: includes/class-abilities.php:296
+msgid "A trusted proxy is declared, but the address of the visitor cannot be told from this request: the proxy does not send it in the expected header, or there is a second proxy in front of it. At level \"error\" failed logins are not counted at all; at level \"warning\" all visitors share one address, so a few wrong passwords lock out everybody. See JPKCOM_HIDE_LOGIN_CLIENT_IP_HEADER and JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES in the README of the plugin."
+msgstr ""
+
+#: includes/class-abilities.php:297
+msgid "The site seems to be reached through a reverse proxy, a CDN or a container router that is not declared as trusted. This is judged only by the address this request came from: if whoever runs the ability does so from the server itself or from its private network, it says nothing about other visitors, and nothing has to be done. Otherwise, at level \"error\" failed logins are not counted at all, and at level \"warning\" all visitors share one address, so a few wrong passwords lock out everybody; the proxy then has to be declared with the constant JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES in wp-config.php."
+msgstr ""
+
+#: includes/class-abilities.php:298
+msgid "A question, not a fault: this request names another address in the header X-Forwarded-For. If a proxy or CDN in front of the site has added it, that proxy has to be declared with the constant JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES in wp-config.php. If it comes from the network of whoever runs this ability, everything is fine."
+msgstr ""
+
+#: includes/class-abilities.php:299
+msgid "A problem without a description here. The settings page of the plugin explains it."
+msgstr ""
+
+#: includes/class-abilities.php:317
+msgid "Whether the masking of wp-login.php and wp-admin is switched on. False only if JPKCOM_HIDE_LOGIN_DISABLE is set. Whitelisted addresses can open wp-login.php in any case."
+msgstr ""
+
+#: includes/class-abilities.php:322
+msgid "Last stored result of requesting the login URL from the server itself; this ability does not run the test. \"none\": not tested yet; the test runs when an administrator opens a page in wp-admin, but not while mask_active is false. \"ok\": the login URL answers. For \"failed\" and \"unknown\" see the problem \"selftest\", which is not reported while mask_active is false."
+msgstr ""
+
+#: includes/class-abilities.php:329
+msgid "Failed logins from one address until it is blocked. For an account that is being attacked from many addresses, the second failure already blocks an address; that state is not reported as a problem."
+msgstr ""
+
+#: includes/class-abilities.php:333
+msgid "Seconds in which these failures are counted. If the default is unchanged, only 60 seconds apply to addresses that probably stand for many visitors."
+msgstr ""
+
+#: includes/class-abilities.php:337
+msgid "Seconds the first block of an address lasts."
+msgstr ""
+
+#: includes/class-abilities.php:341
+msgid "Whether repeated blocks last longer: an hour, then a day."
+msgstr ""
+
+#: includes/class-abilities.php:345
+msgid "Whether the number of password reset mails is limited."
+msgstr ""
+
+#: includes/class-abilities.php:349
+msgid "Whether XML-RPC accepts only application passwords."
+msgstr ""
+
+#: includes/class-abilities.php:353
+msgid "Whether the administrator gets a mail about attacks."
+msgstr ""
+
+#: includes/class-abilities.php:358
+msgid "What visitors see at the hidden addresses: a plain 404 message, the 404 page of the theme, or a redirect to the home page."
+msgstr ""
+
+#: includes/class-abilities.php:362
+msgid "Whether deleting the plugin also deletes its settings."
+msgstr ""
+
+#: includes/class-abilities.php:368
+msgid "Number of whitelist entries, i.e. addresses and ranges that are never blocked and can open wp-login.php directly."
+msgstr ""
+
+#: includes/class-abilities.php:372
+msgid "Number of addresses blocked at the moment; at most the latest 1000 are known."
+msgstr ""
+
+#: includes/class-abilities.php:376
+msgid "Whether this request was checked for an undeclared or misconfigured proxy (problems \"proxy\", \"header\" and \"forwarded\"). The result is about the address of whoever runs the ability. False under WP-CLI and cron, where there is no visitor: the absence of these problems then means nothing."
+msgstr ""
+
+#: includes/class-abilities.php:380
+msgid "Everything the plugin has found wrong or worth knowing; empty if there is nothing."
+msgstr ""
+
+#: includes/class-abilities.php:388
+msgid "error: the protection does not work. warning: should be fixed. info: worth knowing."
 msgstr ""
 
 #: includes/class-admin-settings.php:110
@@ -436,95 +564,95 @@ msgstr ""
 msgid "(network-wide setting active)"
 msgstr ""
 
-#: includes/class-health.php:334
+#: includes/class-health.php:345
 msgid "Failed logins cannot be assigned to anyone and are not counted: brute force protection is off."
 msgstr ""
 
-#: includes/class-health.php:335
+#: includes/class-health.php:346
 msgid "Failed logins from anywhere count against this one address, so a few wrong passwords lock out every visitor at once."
 msgstr ""
 
 #. translators: 1: Expected header, 2: Headers found, 3: Constant name
-#: includes/class-health.php:353
+#: includes/class-health.php:364
 #, php-format
 msgid "Your trusted proxy does not send the header %1$s, but %2$s. If it always overwrites that header, name it in wp-config.php with the constant %3$s."
 msgstr ""
 
 #. translators: %s: Expected header
-#: includes/class-health.php:360
+#: includes/class-health.php:371
 #, php-format
 msgid "Your trusted proxy does not pass on the address of the visitor in the header %s, so all visitors share one address."
 msgstr ""
 
 #. translators: %s: Constant name
-#: includes/class-health.php:363
+#: includes/class-health.php:374
 #, php-format
 msgid "There is a second proxy in front of your trusted one, so all visitors share its address. Please add it to the constant %s in wp-config.php."
 msgstr ""
 
-#: includes/class-health.php:383
+#: includes/class-health.php:394
 msgid "The site seems to be reached through a reverse proxy, a CDN or a container router that is not declared as trusted, so all visitors share one address."
 msgstr ""
 
 #. translators: 1: IP address, 2: Constant name
-#: includes/class-health.php:412
+#: includes/class-health.php:423
 #, php-format
 msgid "Your request names another address than %1$s in the header X-Forwarded-For. If %1$s is not your own address but that of a proxy or CDN in front of this site, all visitors share it: please declare it with the constant %2$s in wp-config.php. If it is your own, everything is fine."
 msgstr ""
 
-#: includes/class-health.php:432
+#: includes/class-health.php:443
 msgid "The masking is switched off by JPKCOM_HIDE_LOGIN_DISABLE in wp-config.php: wp-login.php is open to everybody."
 msgstr ""
 
-#: includes/class-health.php:435
+#: includes/class-health.php:446
 msgid "The web server does not pass the short login URL on to WordPress, probably because the rewrite rules are missing. All login links use the form with a question mark instead. Saving the permalink settings usually repairs the rules."
 msgstr ""
 
-#: includes/class-health.php:436
+#: includes/class-health.php:447
 msgid "The server could not check the login URL itself. Please open it in a private window before you log out."
 msgstr ""
 
-#: includes/class-health.php:441
+#: includes/class-health.php:452
 msgid "You are using the default login slug, which is public knowledge. Please choose one of your own."
 msgstr ""
 
-#: includes/class-health.php:445
+#: includes/class-health.php:456
 msgid "A page or post has the same URL as the login page and cannot be opened. Please change one of them."
 msgstr ""
 
-#: includes/class-health.php:449
+#: includes/class-health.php:460
 msgid "Only logged-in users may comment on this site. WordPress therefore links to the login page below every post, which tells every visitor its address."
 msgstr ""
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:456
+#: includes/class-health.php:467
 #, php-format
-msgid "The whitelist entry %s covers every address: the plugin protects nothing."
+msgid "The whitelist entry %s covers all IPv4 or all IPv6 addresses: from visitors with such an address the plugin protects nothing."
 msgstr ""
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:459
+#: includes/class-health.php:470
 #, php-format
 msgid "The whitelist entry %s covers a very large range. Is that intended?"
 msgstr ""
 
-#: includes/class-health.php:512
+#: includes/class-health.php:523
 msgid "The login URL answers, wp-login.php is hidden, and failed logins can be assigned to their addresses."
 msgstr ""
 
-#: includes/class-health.php:516
+#: includes/class-health.php:527
 msgid "The login page is hidden and protected"
 msgstr ""
 
-#: includes/class-health.php:516
+#: includes/class-health.php:527
 msgid "The protection of the login page needs attention"
 msgstr ""
 
-#: includes/class-health.php:519
+#: includes/class-health.php:530
 msgid "Security"
 msgstr ""
 
-#: includes/class-health.php:523
+#: includes/class-health.php:534
 msgid "Open the settings of JPKCom Hide Login"
 msgstr ""
 

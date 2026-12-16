@@ -317,6 +317,17 @@ class JPKCom_Hide_Login_Health {
 	}
 
 	/**
+	 * Whether there is a visitor whose address get_problems() can judge.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool False under WP-CLI and cron.
+	 */
+	public static function judges_visitor(): bool {
+		return ! ( defined( 'WP_CLI' ) && WP_CLI ) && ! wp_doing_cron();
+	}
+
+	/**
 	 * Why the protection does not work for the current visitor, if so.
 	 *
 	 * Judges by the effect: whether the address can be told apart from others,
@@ -453,14 +464,14 @@ class JPKCom_Hide_Login_Health {
 		foreach ( $this->ip_manager->get_whitelist() as $entry ) {
 			if ( $this->ip_manager->covers_everything( $entry ) ) {
 				/* translators: %s: Whitelist entry */
-				$add( 'whitelist_all', 'error', sprintf( __( 'The whitelist entry %s covers every address: the plugin protects nothing.', 'jpkcom-hide-login' ), $entry ) );
+				$add( 'whitelist_all', 'error', sprintf( __( 'The whitelist entry %s covers all IPv4 or all IPv6 addresses: from visitors with such an address the plugin protects nothing.', 'jpkcom-hide-login' ), $entry ) );
 			} elseif ( $this->ip_manager->is_broad_range( $entry ) ) {
 				/* translators: %s: Whitelist entry */
 				$add( 'whitelist_broad', 'warning', sprintf( __( 'The whitelist entry %s covers a very large range. Is that intended?', 'jpkcom-hide-login' ), $entry ) );
 			}
 		}
 
-		if ( ! ( defined( 'WP_CLI' ) && WP_CLI ) && ! wp_doing_cron() ) {
+		if ( self::judges_visitor() ) {
 			$client = $this->client_problem();
 
 			if ( null !== $client ) {

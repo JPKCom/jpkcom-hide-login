@@ -401,6 +401,43 @@ function test_single(): void {
 	$s->mu( 'basic.php', '' );
 	chk( 'people who log in through another plugin are not refused', 200 === $r['status'] && 200 === $rest( 'admin', $pw, $ip )['status'], brief( $r ) );
 
+	section( 'Abilities API' );
+	$run  = '/wp-json/wp-abilities/v1/abilities/jpkcom-hide-login/get-status/run';
+	$ip   = Site::single_ip();
+	$json = static fn( array $r ): array => (array) json_decode( $r['body'], true );
+	$s->wp( 'user', 'create', 'editor1', 'editor1@example.com', '--role=editor' );
+	$epw = $s->wp( 'user', 'application-password', 'create', 'editor1', 'test', '--porcelain' );
+	$s->wp( 'jpkcom-hide-login', 'whitelist', 'add', '9.0.0.0/7' );
+	$s->wp( 'option', 'update', 'comment_registration', '1' );
+	$state = static fn(): string => $s->wp( 'db', 'query', "SELECT MD5( GROUP_CONCAT( option_name, option_value ORDER BY option_name SEPARATOR '|' ) ) FROM wp_options WHERE option_name LIKE '%jpkcom%' OR option_name = 'cron'", '--skip-column-names' );
+	$rest( 'admin', $pw, $ip, $run ); // Whatever any first request writes.
+	$before = $state();
+	$r      = $rest( 'admin', $pw, $ip, $run );
+	$a      = $json( $r );
+	chk( 'an administrator gets the status', 200 === $r['status'] && true === ( $a['mask_active'] ?? null ) && true === ( $a['visitor_checked'] ?? null ), brief( $r ) );
+	chk( 'with the problems', [] === array_diff( [ 'comments', 'whitelist_broad' ], array_column( $a['problems'] ?? [], 'id' ) ), brief( $r ) );
+	chk( 'without slug, login URL or addresses', ! leaks( $r ) && ! str_contains( $r['body'], '.lab.test' ) && 0 === preg_match( '/\b\d+\.\d+\.\d+\.\d+/', $r['body'] ), brief( $r ) );
+	chk( 'and nothing is written', 32 === strlen( $before ) && $before === $state() );
+	$s->wp( 'jpkcom-hide-login', 'protection', 'max-attempts', '7' );
+	chk( 'which the check would notice', $before !== $state() && 7 === ( $json( $rest( 'admin', $pw, $ip, $run ) )['settings']['max_attempts'] ?? 0 ) );
+	$s->wp( 'jpkcom-hide-login', 'protection', 'max-attempts', '5' );
+	$r = $rest( 'editor1', $epw, $ip, $run );
+	chk( 'an editor does not', 403 === $r['status'] && ! str_contains( $r['body'], 'mask_active' ), brief( $r ) );
+	$r = $s->get( $run, [], $ip );
+	chk( 'a visitor does not', 401 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	foreach ( [ 'a visitor' => [], 'an administrator' => [ '-u', "admin:{$pw}" ] ] as $who => $auth ) {
+		$r = $s->get( $run . '?input%5Bx%5D=1', $auth, $ip );
+		chk( "an unknown key from {$who} is refused, not fatal", in_array( $r['status'], [ 400, 401 ], true ) && ! leaks( $r ), brief( $r ) );
+	}
+	$r = $rest( 'admin', $pw, $ip, '/wp-json/wp-abilities/v1/abilities/jpkcom-hide-login/get-status' );
+	chk( 'it is listed as read-only', 200 === $r['status'] && true === ( $json( $r )['meta']['annotations']['readonly'] ?? null ), brief( $r ) );
+	chk( 'a visitor cannot list it', 401 === $s->get( '/wp-json/wp-abilities/v1/abilities', [], $ip )['status'] );
+	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_ABILITIES', 'false', '--raw' );
+	chk( 'JPKCOM_HIDE_LOGIN_ABILITIES withdraws it', 404 === $rest( 'admin', $pw, $ip, $run )['status'] );
+	$s->wp( 'config', 'delete', 'JPKCOM_HIDE_LOGIN_ABILITIES' );
+	$s->wp( 'option', 'update', 'comment_registration', '0' );
+	$s->wp( 'jpkcom-hide-login', 'whitelist', 'remove', '9.0.0.0/7' );
+
 	section( 'Cleaning up' );
 	$s->eval( "wp_clear_scheduled_hook( 'delete_expired_transients' ); wp_clear_scheduled_hook( 'jpkcom_hide_login_cleanup_attempts' ); wp_schedule_event( time() - 5, 'daily', 'jpkcom_hide_login_cleanup_attempts' ); set_transient( 'jpkcom_hide_login_block_0_old', [ 'ip' => '198.51.100.250' ], 600 ); update_option( '_transient_timeout_jpkcom_hide_login_block_0_old', time() - 5 );" );
 	$s->get( '/wp-cron.php?doing_wp_cron' );
@@ -505,6 +542,8 @@ function test_single(): void {
 	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_DISABLE', 'true', '--raw' );
 	$r = $s->get( '/wp-login.php' );
 	chk( 'JPKCOM_HIDE_LOGIN_DISABLE opens wp-login.php', form( $r ) && ! leaks( $r ), brief( $r ) );
+	$r = $s->get( '/wp-json/wp-abilities/v1/abilities/jpkcom-hide-login/get-status/run', [ '-u', "admin:{$pw}" ], Site::single_ip() );
+	chk( 'the ability says that nothing is masked', 200 === $r['status'] && str_contains( $r['body'], '"mask_active":false' ) && str_contains( $r['body'], '"id":"disabled"' ), brief( $r ) );
 	chk( 'and status then names the address that works', str_contains( $s->wp( 'jpkcom-hide-login', 'status' ), $s->host . '/wp-login.php' ) );
 	$s->wp( 'config', 'delete', 'JPKCOM_HIDE_LOGIN_DISABLE' );
 
@@ -576,6 +615,13 @@ function test_ms(): void {
 	chk( 'a subsite admin sees no whitelist form', 200 === $page['status'] && ! str_contains( $page['body'], 'whitelist_ip' ) );
 	$s->get( '/site2/wp-admin/admin-post.php', [ '-b', $j3, '-d', 'action=jpkcom_hide_login_add_whitelist&whitelist_ip=8.8.8.8' ] );
 	chk( 'and cannot add an entry', ! str_contains( $s->wp( 'jpkcom-hide-login', 'whitelist', 'list' ), '8.8.8.8' ) );
+
+	$s->mu( 'apppass.php', "add_filter( 'wp_is_application_passwords_available', '__return_true' );" );
+	foreach ( [ 'admin' => 200, 'subadm' => 403 ] as $user => $status ) {
+		$pw = $s->wp( 'user', 'application-password', 'create', $user, 'test', '--porcelain' );
+		$r  = $s->get( '/site2/wp-json/wp-abilities/v1/abilities/jpkcom-hide-login/get-status/run', [ '-u', "{$user}:{$pw}" ], Site::single_ip() );
+		chk( "ability get-status on a subsite, {$user}: {$status}", $status === $r['status'] && ! leaks( $r ), brief( $r ) );
+	}
 
 	section( 'Signup' );
 	$s->wp( 'network', 'meta', 'update', '1', 'registration', 'user' );
