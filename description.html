@@ -50,8 +50,13 @@ whitelist</li>
 <li>The login page is served at your slug, and every login link
 WordPress creates for logged-in users and in mails to them points
 there</li>
-<li>Redirects that would lead an anonymous visitor to the login page are
-stopped, because they would give its address away</li>
+<li>When a page asks an anonymous visitor to log in the way WordPress
+itself does (<code>auth_redirect()</code>), the answer is a 404 too,
+because a redirect would give the address away. Only a home page that
+asks for a login still leads there. Plugins that redirect to the login
+page on their own are not stopped; see <a
+href="#what-this-plugin-does-not-do">What this plugin does not
+do</a></li>
 <li>Failed logins are counted per address; after 5 within 15 minutes the
 address is blocked for 10 minutes, the second time within a day for an
 hour, then for a day</li>
@@ -74,6 +79,13 @@ through a login link in your theme, a menu or a widget, or if only
 logged-in users may comment (WordPress then links to the login page
 below every post). <code>wp jpkcom-hide-login check</code> looks for
 such places</li>
+<li><strong>Other plugins may pass it on.</strong> Plugins that let apps
+log in (OAuth, MCP, ActivityPub) redirect visitors to the login page or
+name its address in public data, because their users have to get there.
+So do plugins that ask for a login on every page, and the cart and
+checkout blocks of WooCommerce print the address into the page. See <a
+href="#another-plugin-tells-visitors-the-login-url">Another plugin tells
+visitors the login URL</a></li>
 <li><strong>The plugin is not invisible.</strong> Its files are publicly
 accessible like those of any plugin</li>
 </ul>

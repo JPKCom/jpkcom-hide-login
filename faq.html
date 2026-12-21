@@ -203,6 +203,61 @@ members’ site. If you want all pages to lead to the login and accept
 that the address becomes known:</p>
 <div class="sourceCode" id="cb9"><pre
 class="sourceCode php"><code class="sourceCode php"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>add_filter( <span class="st">&#39;jpkcom_hide_login_block_auth_redirect&#39;</span><span class="ot">,</span> <span class="st">&#39;__return_false&#39;</span> )<span class="ot">;</span></span></code></pre></div>
+<h4 id="another-plugin-tells-visitors-the-login-url">Another plugin
+tells visitors the login URL</h4>
+<p><code>wp jpkcom-hide-login check</code> finds the usual cases, among
+them the MCP server of AI Engine and the cart page of WooCommerce. It
+usually cannot see the checkout page, because WooCommerce sends visitors
+with an empty cart back to the cart; with the checkout block, that page
+contains the login URL as well. Password, captcha and the brute force
+protection still apply; only the address is known then. What can be done
+depends on the way:</p>
+<ul>
+<li><strong>Redirects from the REST API</strong>, as with the OAuth
+login of AI Engine, ActivityPub or IndieAuth:
+<code>define( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT', true );</code> in
+<code>wp-config.php</code> answers visitors with “Please log in to this
+website first” and status 401 instead. Browsers that are logged in are
+redirected as before
+<ul>
+<li>A plugin that answers such an address before the REST API of
+WordPress has started, for example miniOrange OAuth Server, is not
+covered. Try the address in a private window</li>
+<li>Whoever connects an app has to be logged in to WordPress in the same
+browser first. Existing connections do not need the redirect, until they
+have to be authorised anew</li>
+<li>Logins with another provider (social login, single sign-on) that
+return through the REST API stop working. Try them before you rely on
+the switch</li>
+</ul></li>
+<li><strong>Redirects on the front end</strong> are not stopped, because
+plugins for members’ sites, registrations and the redirect after a
+logout need them</li>
+<li><strong>Texts in a page or in public data</strong>, such as the cart
+block of WooCommerce or the client configuration of ActivityPub, cannot
+be stopped by this plugin</li>
+</ul>
+<h4 id="a-captcha-or-another-login-plugin-does-nothing-at-the-slug">A
+captcha or another login plugin does nothing at the slug</h4>
+<p>The login page is served before most plugins have finished loading,
+so that no maintenance or members-only plugin can come first and lock
+you out. A plugin that attaches its field <strong>and its check</strong>
+to the login only on the <code>init</code> hook is skipped at the slug
+without a message. If your captcha or single sign-on is missing there,
+look for an update of that plugin (CreaCaptcha needs a version later
+than 1.3.2), or set:</p>
+<div class="sourceCode" id="cb10"><pre
+class="sourceCode php"><code class="sourceCode php"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_SERVE_LATE&#39;</span><span class="ot">,</span> <span class="kw">true</span> )<span class="ot">;</span></span></code></pre></div>
+<p>The login page is then served after all plugins have loaded, as
+<code>wp-login.php</code> is without this plugin.
+<code>wp-login.php</code> and <code>wp-admin</code> are blocked as
+before. Before you log out, open the login URL in a private window: a
+plugin for maintenance, redirects or members-only access that recognises
+the login page by <code>wp-login.php</code> in the address, or by
+<code>is_login()</code>, does not recognise your slug and may answer in
+its place. <code>wp jpkcom-hide-login check</code>, the dashboard and
+Site Health warn if the server does not get the login page at your slug.
+If you are locked out, remove the line again.</p>
 <h4 id="something-else-does-not-work">Something else does not work</h4>
 <p>Set <code>define( 'WP_DEBUG_LOG', true );</code> and
 <code>define( 'WP_DEBUG', true );</code> in <code>wp-config.php</code>
@@ -256,8 +311,8 @@ are removed every hour.</p>
 verifies before it installs anything. Releases from 1.3.0 on also have a
 signed proof that the ZIP was built by the workflow of this
 repository:</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">gh</span> attestation verify jpkcom-hide-login.zip <span class="at">--repo</span> JPKCom/jpkcom-hide-login</span></code></pre></div>
+<div class="sourceCode" id="cb12"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">gh</span> attestation verify jpkcom-hide-login.zip <span class="at">--repo</span> JPKCom/jpkcom-hide-login</span></code></pre></div>
 <h4 id="requirements">Requirements</h4>
 <ul>
 <li>PHP 8.3 or later, tested up to 8.6</li>

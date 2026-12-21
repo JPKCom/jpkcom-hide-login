@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.4.0  
+**Version:** 1.5.0  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.4.0  
+**Stable tag:** 1.5.0  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -48,7 +48,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 
 1. Anonymous requests to `wp-login.php`, `wp-admin`, `wp-signup.php` and `wp-register.php` are answered with 404
 2. The login page is served at your slug, and every login link WordPress creates for logged-in users and in mails to them points there
-3. Redirects that would lead an anonymous visitor to the login page are stopped, because they would give its address away
+3. When a page asks an anonymous visitor to log in the way WordPress itself does (`auth_redirect()`), the answer is a 404 too, because a redirect would give the address away. Only a home page that asks for a login still leads there. Plugins that redirect to the login page on their own are not stopped; see [What this plugin does not do](#what-this-plugin-does-not-do)
 4. Failed logins are counted per address; after 5 within 15 minutes the address is blocked for 10 minutes, the second time within a day for an hour, then for a day
 
 `admin-ajax.php` and `admin-post.php` stay reachable, because plugins use them for public forms. So do the password form of protected posts and the confirmation links of privacy requests, which do not contain your slug.
@@ -58,6 +58,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 - **No second factor.** Use a dedicated plugin such as [Two Factor](https://wordpress.org/plugins/two-factor/)
 - **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. If you do not need it, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
 - **The slug can still become known**, for example through a login link in your theme, a menu or a widget, or if only logged-in users may comment (WordPress then links to the login page below every post). `wp jpkcom-hide-login check` looks for such places
+- **Other plugins may pass it on.** Plugins that let apps log in (OAuth, MCP, ActivityPub) redirect visitors to the login page or name its address in public data, because their users have to get there. So do plugins that ask for a login on every page, and the cart and checkout blocks of WooCommerce print the address into the page. See [Another plugin tells visitors the login URL](#another-plugin-tells-visitors-the-login-url)
 - **The plugin is not invisible.** Its files are publicly accessible like those of any plugin
 
 ---
@@ -211,6 +212,14 @@ define( 'JPKCOM_HIDE_LOGIN_TRUST_LOCALHOST', false );
 
 // Write a line to the PHP error log for every block, e.g. for fail2ban
 define( 'JPKCOM_HIDE_LOGIN_LOG_BLOCKS', true );
+
+// Let other plugins finish loading before the login page is served. Read
+// "A captcha or another login plugin does nothing at the slug" first
+define( 'JPKCOM_HIDE_LOGIN_SERVE_LATE', true );
+
+// Answer 401 instead of redirecting visitors from the REST API to the login page.
+// Read "Another plugin tells visitors the login URL" first
+define( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT', true );
 
 // Do not offer the status to AI agents and other clients of the Abilities API
 define( 'JPKCOM_HIDE_LOGIN_ABILITIES', false );
@@ -390,6 +399,27 @@ The plugin stops such redirects because they disclose the login URL. The only ex
 add_filter( 'jpkcom_hide_login_block_auth_redirect', '__return_false' );
 ```
 
+#### Another plugin tells visitors the login URL
+
+`wp jpkcom-hide-login check` finds the usual cases, among them the MCP server of AI Engine and the cart page of WooCommerce. It usually cannot see the checkout page, because WooCommerce sends visitors with an empty cart back to the cart; with the checkout block, that page contains the login URL as well. Password, captcha and the brute force protection still apply; only the address is known then. What can be done depends on the way:
+
+- **Redirects from the REST API**, as with the OAuth login of AI Engine, ActivityPub or IndieAuth: `define( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT', true );` in `wp-config.php` answers visitors with "Please log in to this website first" and status 401 instead. Browsers that are logged in are redirected as before
+  - A plugin that answers such an address before the REST API of WordPress has started, for example miniOrange OAuth Server, is not covered. Try the address in a private window
+  - Whoever connects an app has to be logged in to WordPress in the same browser first. Existing connections do not need the redirect, until they have to be authorised anew
+  - Logins with another provider (social login, single sign-on) that return through the REST API stop working. Try them before you rely on the switch
+- **Redirects on the front end** are not stopped, because plugins for members' sites, registrations and the redirect after a logout need them
+- **Texts in a page or in public data**, such as the cart block of WooCommerce or the client configuration of ActivityPub, cannot be stopped by this plugin
+
+#### A captcha or another login plugin does nothing at the slug
+
+The login page is served before most plugins have finished loading, so that no maintenance or members-only plugin can come first and lock you out. A plugin that attaches its field **and its check** to the login only on the `init` hook is skipped at the slug without a message. If your captcha or single sign-on is missing there, look for an update of that plugin (CreaCaptcha needs a version later than 1.3.2), or set:
+
+```php
+define( 'JPKCOM_HIDE_LOGIN_SERVE_LATE', true );
+```
+
+The login page is then served after all plugins have loaded, as `wp-login.php` is without this plugin. `wp-login.php` and `wp-admin` are blocked as before. Before you log out, open the login URL in a private window: a plugin for maintenance, redirects or members-only access that recognises the login page by `wp-login.php` in the address, or by `is_login()`, does not recognise your slug and may answer in its place. `wp jpkcom-hide-login check`, the dashboard and Site Health warn if the server does not get the login page at your slug. If you are locked out, remove the line again.
+
 #### Something else does not work
 
 Set `define( 'WP_DEBUG_LOG', true );` and `define( 'WP_DEBUG', true );` in `wp-config.php` and look into `/wp-content/debug.log`. Please report problems on [GitHub](https://github.com/JPKCom/jpkcom-hide-login/issues), without your login URL.
@@ -444,6 +474,15 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 ---
 
 ## Changelog
+
+### 1.5.0
+
+Nothing changes for visitors or at the login page unless you set one of the new switches. `wp jpkcom-hide-login check` requests more addresses and may therefore report a disclosure it used to miss.
+
+* **Added:** `JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT`. Plugins with an OAuth or MCP server redirect visitors from the REST API to the login page, so a single request to a public address told the login URL. With the switch the REST API of WordPress answers with status 401 and asks them to log in first. Off by default, because connecting an app while logged out relies on that redirect
+* **Added:** `JPKCOM_HIDE_LOGIN_SERVE_LATE` serves the login page after all other plugins have loaded. Captcha and single sign-on plugins that attach themselves to the login on `init` had no effect at the slug. Off by default, because plugins for maintenance or members-only access may then come first
+* **Changed:** `wp jpkcom-hide-login check` also requests the cart and checkout pages of WooCommerce (the latter is usually redirected to the cart) and the MCP login of AI Engine
+* **Documentation:** the README said that redirects to the login page are stopped. That applies to those of WordPress itself, not to those of other plugins
 
 ### 1.4.0
 
