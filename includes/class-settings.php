@@ -264,4 +264,19 @@ final class JPKCom_Hide_Login_Settings {
 
 		return $found;
 	}
+
+	/**
+	 * Whether a switch in wp-config.php is on.
+	 *
+	 * A quoted 'false' is off, although it is true for PHP.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $constant Name of the constant.
+	 *
+	 * @return bool False if the constant is not defined.
+	 */
+	public static function is_switched_on( string $constant ): bool {
+		return defined( $constant ) && filter_var( constant( $constant ), FILTER_VALIDATE_BOOLEAN );
+	}
 }

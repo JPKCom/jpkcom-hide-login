@@ -5,10 +5,11 @@
  * The unit tests stub WordPress, so a leak or a lock-out that core causes goes
  * unnoticed there - up to 1.2.14 that hid half a dozen of each. This runner
  * walks the real request paths in four layouts: a single site, WordPress in a
- * subdirectory, core in its own directory and a subdirectory multisite.
+ * subdirectory, core in its own directory and a subdirectory multisite. The
+ * switches of 1.5.0 have a site of their own.
  *
  *     tests/integration/lab up [wp-version]
- *     php tests/integration/run.php [single|subdir|coredir|ms ...]
+ *     php tests/integration/run.php [single|switches|subdir|coredir|ms ...]
  *     tests/integration/lab down
  *
  * @package JPKCom_Hide_Login
@@ -554,6 +555,135 @@ function test_single(): void {
 	chk( 'uninstall removes the data when asked to', '0' === $s->wp( 'db', 'query', "SELECT COUNT(*) FROM wp_options WHERE option_name LIKE '%jpkcom\\_hide\\_login%'", '--skip-column-names' ), $s->wp( 'option', 'list', '--search=*jpkcom_hide_login*', '--field=option_name' ) );
 }
 
+function test_switches(): void {
+	section( 'Switches in wp-config.php that are off by default' );
+	$s = new Site( 'itswitches', 'single' );
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	$L   = '/' . SLUG . '/';
+	$on  = static fn( string $name, string $value = 'true' ) => $s->wp( 'config', 'set', $name, $value, '--raw' );
+	$off = static fn( string $name ) => $s->wp( 'config', 'delete', $name );
+	$j   = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+
+	section( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
+	// The two ways a REST endpoint redirects: AI Engine calls wp_safe_redirect(),
+	// ActivityPub and IndieAuth return a response with a Location header.
+	$s->mu( 'restgate.php', "add_action( 'rest_api_init', function () {
+		\$route = fn( \$name, \$callback ) => register_rest_route( 'it/v1', '/' . \$name, [ 'methods' => [ 'GET', 'POST' ], 'permission_callback' => '__return_true', 'callback' => \$callback ] );
+		\$route( 'call', function () { wp_safe_redirect( wp_login_url( home_url( '/x' ) ) ); exit; } );
+		\$route( 'answer', fn() => new WP_REST_Response( [ 'url' => wp_login_url() ], 302, [ 'Location' => wp_login_url() ] ) );
+		\$route( 'nested', function () { wp_safe_redirect( add_query_arg( 'next', rawurlencode( wp_login_url() ), home_url( '/sso/' ) ) ); exit; } );
+		\$route( 'other', function () { wp_safe_redirect( home_url( '/' . '" . SLUG . "-info/' ) ); exit; } );
+	} );
+	add_action( 'admin_post_nopriv_it', function () { wp_safe_redirect( wp_login_url() ); exit; } );
+	add_action( 'wp_ajax_nopriv_it', function () { wp_safe_redirect( wp_login_url() ); exit; } );
+	add_action( 'template_redirect', function () {
+		if ( isset( \$_GET['bye'] ) ) { wp_logout(); }
+		if ( isset( \$_GET['force'] ) || isset( \$_GET['bye'] ) ) { wp_safe_redirect( wp_login_url() ); exit; }
+	} );" );
+	foreach ( [ 'call', 'answer', 'nested' ] as $k ) {
+		$r = $s->get( "/wp-json/it/v1/{$k}" );
+		chk( "off: {$k} redirects visitors as before", 302 === $r['status'] && leaks( $r ), brief( $r ) );
+	}
+	$on( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
+	foreach ( [ 'call', 'answer', 'nested' ] as $k ) {
+		foreach ( [ "/wp-json/it/v1/{$k}", "/?rest_route=/it/v1/{$k}" ] as $p ) {
+			$r = $s->get( $p );
+			chk( "on: {$p} asks visitors to log in, without the address", 401 === $r['status'] && str_contains( $r['body'], 'log in' ) && ! leaks( $r ), brief( $r ) );
+		}
+		$r = $s->get( "/wp-json/it/v1/{$k}", [ '-X', 'POST', '-H', 'Accept: application/json' ] );
+		chk( "on: {$k} does so by POST and in JSON", 401 === $r['status'] && null !== json_decode( $r['body'] ) && ! leaks( $r ), brief( $r ) );
+		// Without a nonce core takes a logged-in browser for a visitor at the REST API.
+		$r = $s->get( "/wp-json/it/v1/{$k}", [ '-b', $j ] );
+		chk( "on: {$k} still redirects a logged-in browser", 302 === $r['status'] && leaks( $r ), brief( $r ) );
+	}
+	$r = $s->get( '/wp-json/it/v1/answer', [ '-H', 'Cookie: ' . $s->eval( 'echo LOGGED_IN_COOKIE;' ) . '=admin%7C9999999999%7Cx%7Cy' ] );
+	chk( 'on: a forged login cookie does not help', 401 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	$r = $s->get( '/wp-json/it/v1/other' );
+	chk( 'on: a page whose address merely begins with the slug is none of our business', 302 === $r['status'], brief( $r ) );
+	foreach ( [ '/?force=1', '/wp-admin/admin-post.php?action=it', '/wp-admin/admin-ajax.php?action=it' ] as $p ) {
+		$r = $s->get( $p );
+		chk( "on: outside the REST API {$p} still leads to the login", 302 === $r['status'] && str_contains( $r['location'], $L ), brief( $r ) );
+	}
+	$j2 = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j2 );
+	$r = $s->get( '/?bye=1', [ '-b', $j2 ] );
+	chk( 'on: so does a logout on the front end', 302 === $r['status'] && str_contains( $r['location'], $L ), brief( $r ) );
+	$s->wp( 'option', 'update', 'permalink_structure', '' );
+	$r = $s->get( '/?rest_route=/it/v1/answer' );
+	chk( 'on: recognises the login URL with plain permalinks', 401 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	$s->wp( 'option', 'update', 'permalink_structure', '/%postname%/' );
+	$on( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT', "'false'" );
+	chk( "the text 'false' does not switch it on", 302 === $s->get( '/wp-json/it/v1/call' )['status'] );
+	$off( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
+
+	section( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
+	// A plugin that attaches its field and its check to the login on `init` 10.
+	$s->mu( 'captcha.php', "add_action( 'init', function () {
+		add_action( 'login_form', function () { echo '<input name=\"it-captcha\">'; } );
+		add_filter( 'authenticate', fn( \$u ) => isset( \$_POST['log'] ) && 'solved' !== ( \$_POST['it-captcha'] ?? '' ) ? new WP_Error( 'it', 'captcha missing' ) : \$u, 30 );
+	} );" );
+	$with = static fn( string $captcha ) => $s->get( $L, [ '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check', '-d', "log=admin&pwd=pw-admin&it-captcha={$captcha}" ], Site::ip() );
+	$gate = "add_action( 'init', function () { if ( isset( \$_COOKIE['gate'] ) && 'wp-login.php' !== basename( \$_SERVER['SCRIPT_NAME'] ) ) { status_header( 503 ); die( 'maintenance' ); } } );";
+	$s->mu( 'gate.php', $gate );
+	$closed = [ '-H', 'Cookie: gate=1' ];
+	chk( 'off: the login page comes before other plugins, as before', form( $s->get( $L, $closed ) ) );
+	$on( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
+	$r = $s->get( $L );
+	chk( 'on: a field added on init is there', form( $r ) && str_contains( $r['body'], 'it-captcha' ), brief( $r ) );
+	$r = $with( '' );
+	chk( 'on: and its check applies', 200 === $r['status'] && str_contains( errors( $r ), 'captcha missing' ), brief( $r ) );
+	$r = $with( 'solved' );
+	chk( 'on: login works', 302 === $r['status'] && str_ends_with( $r['location'], '/wp-admin/' ), brief( $r ) );
+	chk( 'on: /?<slug> works', form( $s->get( '/?' . SLUG ) ) );
+	chk( 'on: the documented price, a plugin on init may answer first', 503 === $s->get( $L, $closed )['status'] );
+	foreach ( [ '/wp-login.php', '/wp-admin/', '/wp-admin/customize.php' ] as $p ) {
+		$r = $s->get( $p, $closed );
+		chk( "on: {$p} is still refused before other plugins run", 404 === $r['status'] && ! leaks( $r ), brief( $r ) );
+	}
+	chk( 'on: the self-test confirms the login URL', str_contains( $s->wp( 'jpkcom-hide-login', 'check' ), 'Login URL answers' ) );
+	$s->mu( 'gate.php', str_replace( "isset( \$_COOKIE['gate'] )", '! defined( "WP_CLI" )', $gate ) );
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'on: and notices when another plugin answers instead', ! str_contains( $out, 'Login URL answers' ) && str_contains( $out, 'JPKCOM_HIDE_LOGIN_SERVE_LATE' ), $out );
+	$state = (array) json_decode( $s->wp( 'jpkcom-hide-login', 'status', '--format=json' ), true );
+	chk( 'on: which status then reports, in spite of the earlier success', 'unknown' === ( $state['self_test'] ?? '' ) && [ 'selftest' => 'warning' ] === array_column( $state['problems'] ?? [], 'level', 'id' ), (string) json_encode( $state['problems'] ?? null ) );
+	$s->mu( 'gate.php', '' );
+	$j2 = jar();
+	$s->get( $L, [ '-c', $j2, '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check', '-d', 'log=admin&pwd=pw-admin&it-captcha=solved' ], Site::ip() );
+	$result = static fn(): string => (string) $s->eval( 'echo JPKCom_Hide_Login_Health::self_test_result();' );
+	$off( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
+	$s->wp( 'jpkcom-hide-login', 'check' );
+	$on( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
+	$s->mu( 'gate.php', "add_action( 'init', function () { if ( str_contains( \$_SERVER['REQUEST_URI'], '" . SLUG . "' ) && 'wp-login.php' !== basename( \$_SERVER['SCRIPT_NAME'] ) ) { status_header( 503 ); die( 'maintenance' ); } } );" );
+	chk( 'on: the result from before the switch', 'ok' === $result(), $result() );
+	$s->get( '/wp-admin/', [ '-b', $j2 ] );
+	chk( 'on: is renewed with the next visit to the dashboard', 'unknown' === $result(), $result() );
+	$s->mu( 'gate.php', '' );
+	$s->mu( 'captcha.php', '' );
+	$off( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
+	$s->wp( 'jpkcom-hide-login', 'check' );
+
+	section( 'check knows plugins that give the login URL away' );
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'a site without them is healthy', str_contains( $out, 'Success: None' ) && ! str_contains( $out, 'oauth' ), $out );
+	// The cart of WooCommerce prints wpLoginUrl, percent-encoded within JSON.
+	$cart = $s->wp( 'post', 'create', '--post_type=page', '--post_title=Cart', '--post_name=cart', '--post_status=publish', '--porcelain' );
+	$s->wp( 'post', 'create', '--post_title=Newest', '--post_status=publish' );
+	$s->mu( 'woo.php', "function wc_get_page_permalink( \$page ) { return 'cart' === \$page ? get_permalink( {$cart} ) : home_url(); }
+		add_action( 'wp_footer', function () { if ( is_page( {$cart} ) ) { echo '<script>var s = JSON.parse( decodeURIComponent( \'' . rawurlencode( wp_json_encode( [ 'wpLoginUrl' => wp_login_url() ] ) ) . '\' ) );</script>'; } } );" );
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'the cart of WooCommerce', 1 === preg_match( '#/cart/\s+200\s+YES#', $out ) && str_contains( $out, 'Error: 1 address' ), $out );
+	$s->mu( 'woo.php', '' );
+	$s->mu( 'aiengine.php', "define( 'MWAI_VERSION', 'test' ); add_action( 'rest_api_init', fn() => register_rest_route( 'mcp/v1', '/oauth/authorize', [ [ 'methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => fn() => new WP_Error( 'x', 'x', [ 'status' => 400 ] ) ], [ 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => function () { wp_safe_redirect( wp_login_url() ); exit; } ] ] ) );" );
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'the MCP login of AI Engine, which only a POST request shows', 1 === preg_match( '#POST \S+/oauth/authorize\s+302\s+YES#', $out ) && str_contains( $out, 'Error: 1 address' ), $out );
+	$on( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
+	$out = $s->wp( 'jpkcom-hide-login', 'check' );
+	chk( 'which the switch closes', str_contains( $out, 'Success: None' ) && str_contains( $out, 'oauth/authorize' ), $out );
+	$off( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
+	check_debug_log( $s );
+}
+
 function test_subdir(): void {
 	section( 'WordPress in a subdirectory' );
 	$s = new Site( 'itsubdir', 'subdir' );
@@ -660,10 +790,23 @@ function test_ms(): void {
 	$m = $s->mails()[0]['message'] ?? '';
 	chk( 'the welcome mail names the masked URL', str_contains( $m, '/site2/seitezwei/' ) && ! str_contains( $m, 'wp-login.php' ), $m );
 	chk( 'wp_login_url() follows switch_to_blog()', $s->host . '/site2/seitezwei/' === $s->eval( 'switch_to_blog( 2 ); echo wp_login_url();' ) );
+
+	section( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT in a network' );
+	$s->mu( 'restgate.php', "add_action( 'rest_api_init', fn() => register_rest_route( 'it/v1', '/to/(?P<id>\\d+)', [ 'permission_callback' => '__return_true', 'callback' => function ( \$q ) { switch_to_blog( (int) \$q['id'] ); \$u = wp_login_url(); restore_current_blog(); wp_safe_redirect( \$u ); exit; } ] ) );" );
+	$to = static fn( string $site, int $id ) => $s->get( "{$site}/wp-json/it/v1/to/{$id}" );
+	chk( 'off: a site redirects to the login of another', str_contains( $to( '', 2 )['location'], 'seitezwei' ) );
+	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT', 'true', '--raw' );
+	foreach ( [ '' => 'main site', '/site2' => 'subsite' ] as $site => $name ) {
+		foreach ( [ 1 => SLUG, 2 => 'seitezwei' ] as $id => $slug ) {
+			$r = $to( $site, $id );
+			chk( "on: {$name} to site {$id}", 401 === $r['status'] && ! leaks( $r, $slug ), brief( $r ) );
+		}
+	}
+	$s->wp( 'config', 'delete', 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' );
 	check_debug_log( $s );
 }
 
-foreach ( array_slice( $argv, 1 ) ?: [ 'single', 'subdir', 'coredir', 'ms' ] as $layout ) {
+foreach ( array_slice( $argv, 1 ) ?: [ 'single', 'switches', 'subdir', 'coredir', 'ms' ] as $layout ) {
 	( 'test_' . $layout )();
 }
 

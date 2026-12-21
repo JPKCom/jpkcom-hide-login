@@ -111,14 +111,12 @@ class JPKCom_Hide_Login_Health {
 	}
 
 	/**
-	 * Answer a request of the self-test.
-	 *
-	 * @param bool $is_login_page Whether the request reached the masked page.
+	 * Answer a request of the self-test that has reached the masked page.
 	 *
 	 * @return void
 	 */
-	public static function maybe_answer_self_test( bool $is_login_page ): void {
-		if ( ! $is_login_page || ! self::has_token( 'ask' ) ) {
+	public static function maybe_answer_self_test(): void {
+		if ( ! self::has_token( 'ask' ) ) {
 			return;
 		}
 
@@ -160,11 +158,23 @@ class JPKCom_Hide_Login_Health {
 
 		$test   = get_option( self::OPTION );
 		$age    = time() - (int) ( is_array( $test ) ? ( $test['time'] ?? 0 ) : 0 );
+		$late   = is_array( $test ) && ! empty( $test['late'] );
 		$result = self::self_test_result();
 
-		if ( '' === $result || ( 'failed' === $result && $age > HOUR_IN_SECONDS ) || ( 'unknown' === $result && $age > DAY_IN_SECONDS ) ) {
+		if ( '' === $result || self::serves_late() !== $late || ( 'failed' === $result && $age > HOUR_IN_SECONDS ) || ( 'unknown' === $result && $age > DAY_IN_SECONDS ) ) {
 			self::run_self_test();
 		}
+	}
+
+	/**
+	 * Whether other plugins run before the login page is served.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @return bool
+	 */
+	public static function serves_late(): bool {
+		return JPKCom_Hide_Login_Settings::is_switched_on( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' );
 	}
 
 	/**
@@ -191,7 +201,11 @@ class JPKCom_Hide_Login_Health {
 		}
 
 		// A test without an answer says nothing against what an earlier one found.
+		// With JPKCOM_HIDE_LOGIN_SERVE_LATE it does: another plugin may have come
+		// first, and "ok" would hide that. 'failed' stays, or the login links would
+		// go back to the address that does not work.
 		$known = self::self_test_result();
+		$known = 'ok' === $known && self::serves_late() ? '' : $known;
 
 		update_option(
 			self::OPTION,
@@ -199,6 +213,7 @@ class JPKCom_Hide_Login_Health {
 				'slug'   => $slug,
 				'result' => 'unknown' === $result && '' !== $known ? $known : $result,
 				'time'   => time(),
+				'late'   => self::serves_late(),
 			]
 		);
 
@@ -234,19 +249,21 @@ class JPKCom_Hide_Login_Health {
 	 *
 	 * @param string                $url     URL.
 	 * @param array<string, string> $headers Request headers.
+	 * @param string                $method  Request method.
 	 *
 	 * @return array|\WP_Error
 	 */
-	private static function request( string $url, array $headers = [] ): array|\WP_Error {
+	private static function request( string $url, array $headers = [], string $method = 'GET' ): array|\WP_Error {
 		// phpcs:disable WordPress.Security.ValidatedSanitizedInput -- Passed on to this very site, as core's loopback test does.
 		if ( isset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] ) ) {
 			$headers['Authorization'] = 'Basic ' . base64_encode( wp_unslash( $_SERVER['PHP_AUTH_USER'] ) . ':' . wp_unslash( $_SERVER['PHP_AUTH_PW'] ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- HTTP Basic Auth.
 		}
 		// phpcs:enable
 
-		return wp_remote_get(
+		return wp_remote_request(
 			$url,
 			[
+				'method'      => $method,
 				'timeout'     => 5,
 				'redirection' => 0,
 				'headers'     => $headers + [ 'Cache-Control' => 'no-cache' ],
@@ -295,11 +312,25 @@ class JPKCom_Hide_Login_Health {
 			}
 		}
 
+		// The cart and checkout blocks print the login URL into the page. The checkout
+		// shows it only if WooCommerce does not send an empty cart back to the cart.
+		if ( function_exists( 'wc_get_page_permalink' ) ) {
+			array_push( $urls, (string) wc_get_page_permalink( 'cart' ), (string) wc_get_page_permalink( 'checkout' ) );
+		}
+
+		$requests = array_map( static fn( string $url ): array => [ 'GET', $url ], array_values( array_unique( $urls ) ) );
+
+		// The MCP server of AI Engine answers every POST of a visitor with a redirect
+		// to the login page. Without MCP the address does not exist.
+		if ( defined( 'MWAI_VERSION' ) ) {
+			$requests[] = [ 'POST', rest_url( 'mcp/v1/oauth/authorize' ) ];
+		}
+
 		$slug = preg_quote( JPKCom_Hide_Login_Slug::current(), '#' );
 		$rows = [];
 
-		foreach ( array_unique( $urls ) as $url ) {
-			$response = self::request( $url, [ self::HEADER => self::token( 'anonymous' ) ] );
+		foreach ( $requests as [ $method, $url ] ) {
+			$response = self::request( $url, [ self::HEADER => self::token( 'anonymous' ) ], $method );
 			$failed   = is_wp_error( $response );
 			$text     = $failed ? '' : implode( "\n", (array) wp_remote_retrieve_header( $response, 'location' ) ) . "\n" . wp_remote_retrieve_body( $response );
 
@@ -307,7 +338,7 @@ class JPKCom_Hide_Login_Health {
 			$text = str_ireplace( [ '\\/', '%2F', '%3F', '%26' ], [ '/', '/', '?', '&' ], $text );
 
 			$rows[] = [
-				'url'    => $url,
+				'url'    => ( 'GET' === $method ? '' : $method . ' ' ) . $url,
 				'status' => $failed ? $response->get_error_message() : (int) wp_remote_retrieve_response_code( $response ),
 				'leak'   => 1 === preg_match( '#/(?:\?' . $slug . '(?![\w-])|' . $slug . '/?["\'?&<%\\\\\s]|' . $slug . '/?$)#m', $text ),
 			];
@@ -444,7 +475,9 @@ class JPKCom_Hide_Login_Health {
 		} else {
 			match ( self::self_test_result() ) {
 				'failed'  => $add( 'selftest', 'warning', __( 'The web server does not pass the short login URL on to WordPress, probably because the rewrite rules are missing. All login links use the form with a question mark instead. Saving the permalink settings usually repairs the rules.', 'jpkcom-hide-login' ) ),
-				'unknown' => $add( 'selftest', 'info', __( 'The server could not check the login URL itself. Please open it in a private window before you log out.', 'jpkcom-hide-login' ) ),
+				'unknown' => self::serves_late()
+					? $add( 'selftest', 'warning', __( 'The server did not get the login page when it requested the login URL. Because of JPKCOM_HIDE_LOGIN_SERVE_LATE another plugin may be answering in its place, for example one for maintenance. Please open the login URL in a private window before you log out. If it does not work, remove the constant from wp-config.php.', 'jpkcom-hide-login' ) )
+					: $add( 'selftest', 'info', __( 'The server could not check the login URL itself. Please open it in a private window before you log out.', 'jpkcom-hide-login' ) ),
 				default   => null,
 			};
 

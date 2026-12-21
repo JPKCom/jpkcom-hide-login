@@ -124,6 +124,23 @@ reset_state( [ 'REQUEST_URI' => '/?tuer', 'QUERY_STRING' => 'tuer' ], [ 'jpkcom_
 chk( 'a form opened through /?tuer posts there', 'https://example.test/?tuer&action=lostpassword' === $url( 'wp-login.php?action=lostpassword' ) );
 JPKCom_Hide_Login_Slug::$query_request = false;
 
+section( 'A login URL is recognised in a redirect' );
+foreach ( [ '/%postname%/' => '/tuer/', '' => '/?tuer' ] as $structure => $path ) {
+	reset_state( [], [ 'jpkcom_hide_login_slug' => 'tuer', 'permalink_structure' => $structure ] );
+	( new ReflectionProperty( JPKCom_Hide_Login_Slug::class, 'issued' ) )->setValue( null, [] ); // As in a new request.
+	$sep = str_contains( $path, '?' ) ? '&' : '?';
+	foreach ( [ "https://example.test{$path}", "http://example.test{$path}", "//EXAMPLE.test{$path}", $path, rtrim( "https://example.test{$path}", '/' ), "https://example.test{$path}{$sep}redirect_to=x", "https://other.test/sso?next=" . rawurlencode( "https://example.test{$path}" ), "https://other.test/sso?next=" . rawurlencode( rawurlencode( "https://example.test{$path}" ) ) ] as $to ) {
+		chk( $to, JPKCom_Hide_Login_Slug::is_named_in( $to ) );
+	}
+	chk( "both forms with permalinks '{$structure}'", JPKCom_Hide_Login_Slug::is_named_in( 'https://example.test/tuer/' ) && JPKCom_Hide_Login_Slug::is_named_in( 'https://example.test/?tuer' ) && JPKCom_Hide_Login_Slug::is_named_in( '/tuer' ) && JPKCom_Hide_Login_Slug::is_named_in( '/?tuer' ) );
+	foreach ( [ 'https://example.test/', 'https://example.test/tuer-info/', 'https://example.test/?tuer-info', 'https://example.test/tuer_2/', 'https://example.test/x/tuer/', 'https://other.test/tuer/', 'https://other.test/?tuer', '/tuerkei/', '' ] as $to ) {
+		chk( "not '{$to}'", ! JPKCom_Hide_Login_Slug::is_named_in( $to ) );
+	}
+}
+reset_state( [], [ 'jpkcom_hide_login_slug' => 'm%c3%bcller' ] );
+chk( 'a percent-encoded slug stored by 1.2.x', JPKCom_Hide_Login_Slug::is_named_in( 'https://example.test/m%C3%BCller/' ) );
+reset_state( [], [ 'jpkcom_hide_login_slug' => 'tuer' ] );
+
 section( 'The default slug is as lenient as before' );
 foreach ( [ '/geheim/' => 'geheim', 'Mein-Login' => 'mein-login' ] as $in => $out ) {
 	exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( 'define( "DEFAULT_SLUG_TEST", ' . var_export( $in, true ) . ' ); require "' . __DIR__ . '/bootstrap.php"; echo JPKCom_Hide_Login_Slug::current();' ), $o );

@@ -31,6 +31,15 @@ final class JPKCom_Hide_Login_Slug {
 	public static bool $query_request = false;
 
 	/**
+	 * Login URLs built during this request, in both forms and without scheme.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @var array<string, true>
+	 */
+	private static array $issued = [];
+
+	/**
 	 * The slug in effect on the current site and where it comes from.
 	 *
 	 * Deliberately lenient: an unsuitable slug that is already in use keeps
@@ -97,6 +106,11 @@ final class JPKCom_Hide_Login_Slug {
 		} else {
 			$slug = self::current();
 			$url  = self::home_url( self::uses_query_form() ? '/?' . $slug : '/' . $slug . '/', $scheme );
+
+			// Both forms: the page always answers at both, whichever is printed.
+			foreach ( [ '/' . $slug, '/?' . $slug ] as $form ) {
+				self::$issued[ rawurldecode( (string) preg_replace( '#^[a-z][a-z0-9+.-]*:#i', '', self::home_url( $form, $scheme ) ) ) ] = true;
+			}
 		}
 
 		if ( $switch ) {
@@ -104,6 +118,35 @@ final class JPKCom_Hide_Login_Slug {
 		}
 
 		return '' === $query ? $url : $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . $query;
+	}
+
+	/**
+	 * Whether a URL is a login URL or carries one in its query.
+	 *
+	 * Goes by the URLs built during this request, so it also knows those of other
+	 * sites of a network, each as `/slug/` and as `/?slug`.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $location URL or path.
+	 *
+	 * @return bool
+	 */
+	public static function is_named_in( string $location ): bool {
+		self::login_url();
+
+		// Twice: a redirect target may itself contain one.
+		$location = rawurldecode( rawurldecode( $location ) );
+
+		foreach ( array_keys( self::$issued ) as $url ) {
+			$path = (string) preg_replace( '#^//[^/]*#', '', $url );
+
+			if ( 1 === preg_match( '#(?:' . preg_quote( $url, '#' ) . '|^' . preg_quote( $path, '#' ) . ')(?![\w-])#i', $location ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

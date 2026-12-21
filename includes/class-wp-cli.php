@@ -183,7 +183,7 @@ class JPKCom_Hide_Login_WP_CLI {
 		match ( $result ) {
 			'ok'     => \WP_CLI::log( 'Login URL answers: ' . $url ),
 			'failed' => \WP_CLI::warning( 'The web server does not pass the short login URL on to WordPress (rewrite rules?). Login links now use: ' . $url ),
-			default  => \WP_CLI::warning( 'The server could not request the login URL itself. Please check it in a browser: ' . $url ),
+			default  => \WP_CLI::warning( 'The server could not request the login URL itself. Please check it in a browser: ' . $url . ( JPKCom_Hide_Login_Health::serves_late() ? "\nWith JPKCOM_HIDE_LOGIN_SERVE_LATE another plugin may answer in place of the login page, for example one for maintenance." : '' ) ),
 		};
 
 		$rows  = JPKCom_Hide_Login_Health::check_leaks();
@@ -196,7 +196,7 @@ class JPKCom_Hide_Login_WP_CLI {
 		);
 
 		if ( [] !== $leaks ) {
-			\WP_CLI::error( count( $leaks ) . ' address(es) disclose the login URL. A login link in the theme or a widget is the usual reason.' );
+			\WP_CLI::error( count( $leaks ) . ' address(es) disclose the login URL. The usual reasons are a login link in the theme or a widget, the cart and checkout blocks of WooCommerce, and plugins that ask for a login at the REST API, for example for OAuth or MCP. The README says what can be done.' );
 			return;
 		}
 

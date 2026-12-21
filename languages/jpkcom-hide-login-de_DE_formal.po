@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: German (Formal)\n"
 "Last-Translator: Jean Pierre Kolb <jpk@jpkc.com>\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-16T08:48:08+00:00\n"
+"PO-Revision-Date: 2026-12-21T14:01:29+00:00\n"
 "POT-Creation-Date: 2026-12-15T12:00:00+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: JPKCom Hide Login 1.3.1\n"
@@ -15,7 +15,7 @@ msgstr ""
 
 #. Plugin Name of the plugin
 #: jpkcom-hide-login.php:3
-#: includes/class-health.php:501
+#: includes/class-health.php:534
 msgid "JPKCom Hide Login"
 msgstr "JPKCom Hide Login"
 
@@ -64,7 +64,7 @@ msgid "The masking is switched off by the constant JPKCOM_HIDE_LOGIN_DISABLE in 
 msgstr ""
 
 #: includes/class-abilities.php:290
-msgid "See self_test. \"failed\": the web server does not pass the short login URL on to WordPress, probably because rewrite rules are missing; the plugin uses a form of the URL that works without them, and saving the permalink settings usually repairs the rules. \"unknown\": the server could not request the login URL itself, which is common and says nothing about visitors; the owner should open it in a private window before logging out."
+msgid "See self_test. \"failed\": the web server does not pass the short login URL on to WordPress, probably because rewrite rules are missing; the plugin uses a form of the URL that works without them, and saving the permalink settings usually repairs the rules. \"unknown\": the server could not request the login URL itself, which is common and says nothing about visitors, unless the constant JPKCOM_HIDE_LOGIN_SERVE_LATE is set: then another plugin, for example one for maintenance, may be answering in place of the login page, for visitors too. The owner should open it in a private window before logging out."
 msgstr ""
 
 #: includes/class-abilities.php:291
@@ -563,95 +563,99 @@ msgstr "JPKCom Hide Login aktiviert! Ihre neue Login-URL:"
 msgid "(network-wide setting active)"
 msgstr "(netzwerkweite Einstellung aktiv)"
 
-#: includes/class-health.php:345
+#: includes/class-health.php:376
 msgid "Failed logins cannot be assigned to anyone and are not counted: brute force protection is off."
 msgstr "Fehlgeschlagene Anmeldungen lassen sich niemandem zuordnen und werden nicht gezählt: Der Brute-Force-Schutz ist aus."
 
-#: includes/class-health.php:346
+#: includes/class-health.php:377
 msgid "Failed logins from anywhere count against this one address, so a few wrong passwords lock out every visitor at once."
 msgstr "Fehlgeschlagene Anmeldungen von überall zählen für diese eine Adresse, ein paar falsche Passwörter sperren also alle Besucher auf einmal aus."
 
 #. translators: 1: Expected header, 2: Headers found, 3: Constant name
-#: includes/class-health.php:364
+#: includes/class-health.php:395
 #, php-format
 msgid "Your trusted proxy does not send the header %1$s, but %2$s. If it always overwrites that header, name it in wp-config.php with the constant %3$s."
 msgstr "Ihr vertrauenswürdiger Proxy sendet den Header %1$s nicht, aber %2$s. Wenn er diesen Header immer überschreibt, nennen Sie ihn in der wp-config.php mit der Konstante %3$s."
 
 #. translators: %s: Expected header
-#: includes/class-health.php:371
+#: includes/class-health.php:402
 #, php-format
 msgid "Your trusted proxy does not pass on the address of the visitor in the header %s, so all visitors share one address."
 msgstr "Ihr vertrauenswürdiger Proxy gibt die Adresse des Besuchers nicht im Header %s weiter, deshalb teilen sich alle Besucher eine Adresse."
 
 #. translators: %s: Constant name
-#: includes/class-health.php:374
+#: includes/class-health.php:405
 #, php-format
 msgid "There is a second proxy in front of your trusted one, so all visitors share its address. Please add it to the constant %s in wp-config.php."
 msgstr "Vor Ihrem vertrauenswürdigen Proxy steht ein zweiter, deshalb teilen sich alle Besucher dessen Adresse. Bitte ergänzen Sie ihn in der Konstante %s in der wp-config.php."
 
-#: includes/class-health.php:394
+#: includes/class-health.php:425
 msgid "The site seems to be reached through a reverse proxy, a CDN or a container router that is not declared as trusted, so all visitors share one address."
 msgstr "Die Website wird anscheinend über einen Reverse-Proxy, ein CDN oder einen Container-Router erreicht, der nicht als vertrauenswürdig eingetragen ist. Deshalb teilen sich alle Besucher eine Adresse."
 
 #. translators: 1: IP address, 2: Constant name
-#: includes/class-health.php:423
+#: includes/class-health.php:454
 #, php-format
 msgid "Your request names another address than %1$s in the header X-Forwarded-For. If %1$s is not your own address but that of a proxy or CDN in front of this site, all visitors share it: please declare it with the constant %2$s in wp-config.php. If it is your own, everything is fine."
 msgstr "Ihre Anfrage nennt im Header X-Forwarded-For eine andere Adresse als %1$s. Ist %1$s nicht Ihre eigene Adresse, sondern die eines Proxys oder CDNs vor dieser Website, teilen sich alle Besucher diese Adresse: Tragen Sie sie dann in der wp-config.php mit der Konstante %2$s ein. Ist es Ihre eigene, ist alles in Ordnung."
 
-#: includes/class-health.php:443
+#: includes/class-health.php:474
 msgid "The masking is switched off by JPKCOM_HIDE_LOGIN_DISABLE in wp-config.php: wp-login.php is open to everybody."
 msgstr "Das Verstecken ist durch JPKCOM_HIDE_LOGIN_DISABLE in der wp-config.php abgeschaltet: wp-login.php ist für alle offen."
 
-#: includes/class-health.php:446
+#: includes/class-health.php:477
 msgid "The web server does not pass the short login URL on to WordPress, probably because the rewrite rules are missing. All login links use the form with a question mark instead. Saving the permalink settings usually repairs the rules."
 msgstr "Der Webserver reicht die kurze Login-URL nicht an WordPress weiter, vermutlich fehlen die Rewrite-Regeln. Alle Login-Links verwenden stattdessen die Form mit Fragezeichen. Das Speichern der Permalink-Einstellungen repariert die Regeln meist."
 
-#: includes/class-health.php:447
+#: includes/class-health.php:479
+msgid "The server did not get the login page when it requested the login URL. Because of JPKCOM_HIDE_LOGIN_SERVE_LATE another plugin may be answering in its place, for example one for maintenance. Please open the login URL in a private window before you log out. If it does not work, remove the constant from wp-config.php."
+msgstr "Der Server hat unter der Login-URL nicht die Anmeldeseite erhalten. Wegen JPKCOM_HIDE_LOGIN_SERVE_LATE antwortet möglicherweise ein anderes Plugin an ihrer Stelle, zum Beispiel eines für Wartungsarbeiten. Bitte öffnen Sie die Login-URL in einem privaten Fenster, bevor Sie sich abmelden. Funktioniert sie nicht, entfernen Sie die Konstante aus der wp-config.php."
+
+#: includes/class-health.php:480
 msgid "The server could not check the login URL itself. Please open it in a private window before you log out."
 msgstr "Der Server konnte die Login-URL nicht selbst prüfen. Bitte öffnen Sie sie in einem privaten Fenster, bevor Sie sich abmelden."
 
-#: includes/class-health.php:452
+#: includes/class-health.php:485
 msgid "You are using the default login slug, which is public knowledge. Please choose one of your own."
 msgstr "Sie verwenden den Standard-Slug, und der ist öffentlich bekannt. Bitte wählen Sie einen eigenen."
 
-#: includes/class-health.php:456
+#: includes/class-health.php:489
 msgid "A page or post has the same URL as the login page and cannot be opened. Please change one of them."
 msgstr "Eine Seite oder ein Beitrag hat dieselbe URL wie die Login-Seite und lässt sich nicht öffnen. Bitte ändern Sie eine der beiden."
 
-#: includes/class-health.php:460
+#: includes/class-health.php:493
 msgid "Only logged-in users may comment on this site. WordPress therefore links to the login page below every post, which tells every visitor its address."
 msgstr "Auf dieser Website dürfen nur angemeldete Benutzer kommentieren. WordPress verlinkt deshalb unter jedem Beitrag die Login-Seite und verrät so jedem Besucher ihre Adresse."
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:467
+#: includes/class-health.php:500
 #, php-format
 msgid "The whitelist entry %s covers all IPv4 or all IPv6 addresses: from visitors with such an address the plugin protects nothing."
 msgstr "Der Whitelist-Eintrag %s umfasst alle IPv4- oder alle IPv6-Adressen: Vor Besuchern mit einer solchen Adresse schützt das Plugin nicht."
 
 #. translators: %s: Whitelist entry
-#: includes/class-health.php:470
+#: includes/class-health.php:503
 #, php-format
 msgid "The whitelist entry %s covers a very large range. Is that intended?"
 msgstr "Der Whitelist-Eintrag %s umfasst einen sehr großen Bereich. Ist das beabsichtigt?"
 
-#: includes/class-health.php:523
+#: includes/class-health.php:556
 msgid "The login URL answers, wp-login.php is hidden, and failed logins can be assigned to their addresses."
 msgstr "Die Login-URL antwortet, wp-login.php ist versteckt, und fehlgeschlagene Anmeldungen lassen sich ihren Adressen zuordnen."
 
-#: includes/class-health.php:527
+#: includes/class-health.php:560
 msgid "The login page is hidden and protected"
 msgstr "Die Login-Seite ist versteckt und geschützt"
 
-#: includes/class-health.php:527
+#: includes/class-health.php:560
 msgid "The protection of the login page needs attention"
 msgstr "Der Schutz der Login-Seite braucht Aufmerksamkeit"
 
-#: includes/class-health.php:530
+#: includes/class-health.php:563
 msgid "Security"
 msgstr "Sicherheit"
 
-#: includes/class-health.php:534
+#: includes/class-health.php:567
 msgid "Open the settings of JPKCom Hide Login"
 msgstr "Einstellungen von JPKCom Hide Login öffnen"
 
@@ -697,13 +701,21 @@ msgid_plural "Too many failed login attempts. Please try again in %d minutes."
 msgstr[0] "Zu viele fehlgeschlagene Anmeldeversuche. Bitte versuchen Sie es in %d Minute erneut."
 msgstr[1] "Zu viele fehlgeschlagene Anmeldeversuche. Bitte versuchen Sie es in %d Minuten erneut."
 
-#: includes/class-mask-login.php:608
+#: includes/class-mask-login.php:625
 msgid "Page not found."
 msgstr "Seite nicht gefunden."
 
-#: includes/class-mask-login.php:609
+#: includes/class-mask-login.php:626
 msgid "404 Not Found"
 msgstr "404 Nicht gefunden"
+
+#: includes/class-mask-login.php:858
+msgid "Please log in to this website first, then reload this page."
+msgstr "Bitte melden Sie sich zuerst auf dieser Website an und laden Sie dann diese Seite neu."
+
+#: includes/class-mask-login.php:859
+msgid "Login required"
+msgstr "Anmeldung erforderlich"
 
 #: includes/class-plugin-updater.php:744
 #: includes/class-plugin-updater.php:1114
@@ -727,19 +739,19 @@ msgstr "Download fehlgeschlagen: %s"
 msgid "Security verification failed: Plugin checksum mismatch. Expected: %1$s, Got: %2$s"
 msgstr "Sicherheitsprüfung fehlgeschlagen: Prüfsumme des Plugins stimmt nicht. Erwartet: %1$s, erhalten: %2$s"
 
-#: includes/class-slug.php:171
+#: includes/class-slug.php:214
 msgid "Please use letters, digits, hyphens and underscores for the slug."
 msgstr "Bitte verwenden Sie für den Slug Buchstaben, Ziffern, Binde- und Unterstriche."
 
-#: includes/class-slug.php:192
+#: includes/class-slug.php:235
 msgid "The slug you have provided cannot be used. Please try a different one."
 msgstr "Der angegebene Slug kann nicht verwendet werden. Bitte versuchen Sie einen anderen."
 
-#: includes/class-slug.php:196
+#: includes/class-slug.php:239
 msgid "A site of this network already uses this path. Please choose a different slug."
 msgstr "Eine Website dieses Netzwerks verwendet diesen Pfad bereits. Bitte wählen Sie einen anderen Slug."
 
-#: includes/class-slug.php:200
+#: includes/class-slug.php:243
 msgid "A page or post already exists with this URL. Please choose a different slug."
 msgstr "Eine Seite oder ein Beitrag mit dieser URL existiert bereits. Bitte wählen Sie einen anderen Slug."
 

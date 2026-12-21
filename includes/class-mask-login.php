@@ -95,6 +95,12 @@ class JPKCom_Hide_Login_Mask_Login {
 		add_filter( 'register_url', [ $this, 'filter_login_url' ], 10 );
 		add_filter( 'logout_redirect', [ $this, 'filter_logout_redirect' ], 10 );
 		add_filter( 'wp_redirect', [ $this, 'filter_wp_redirect' ], 10 );
+
+		if ( JPKCom_Hide_Login_Settings::is_switched_on( 'JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT' ) ) {
+			add_filter( 'wp_redirect', [ $this, 'guard_rest_redirect' ], PHP_INT_MAX );
+			add_filter( 'rest_post_dispatch', [ $this, 'guard_rest_response' ], PHP_INT_MAX );
+		}
+
 		add_filter( 'woocommerce_logout_default_redirect_url', [ $this, 'filter_login_url' ], 10 );
 		add_filter( 'login_language_dropdown_args', [ $this, 'keep_slug_in_language_form' ] );
 
@@ -124,9 +130,15 @@ class JPKCom_Hide_Login_Mask_Login {
 			return;
 		}
 
-		JPKCom_Hide_Login_Health::maybe_answer_self_test( $this->is_custom_login_request );
-
 		if ( $this->is_custom_login_request ) {
+			// Off by default: at the slug SCRIPT_NAME is index.php and is_login() is
+			// false, so maintenance and force-login code on `init` does not recognise
+			// the login page and would shut the owner out.
+			if ( JPKCom_Hide_Login_Settings::is_switched_on( 'JPKCOM_HIDE_LOGIN_SERVE_LATE' ) ) {
+				add_action( 'wp_loaded', [ $this, 'serve_login_page' ], PHP_INT_MAX );
+				return;
+			}
+
 			$this->serve_login_page();
 		}
 
@@ -499,9 +511,14 @@ class JPKCom_Hide_Login_Mask_Login {
 	/**
 	 * Serve the WordPress login page via custom slug.
 	 *
+	 * Runs on `init` 1, or on `wp_loaded` with JPKCOM_HIDE_LOGIN_SERVE_LATE.
+	 *
 	 * @return never
 	 */
-	private function serve_login_page(): never {
+	public function serve_login_page(): never {
+		// Here and not earlier: the self-test shall notice if somebody else answers.
+		JPKCom_Hide_Login_Health::maybe_answer_self_test();
+
 		if ( $this->is_signup_request() ) {
 			$this->serve_signup_page();
 		}
@@ -809,6 +826,56 @@ class JPKCom_Hide_Login_Mask_Login {
 		}
 
 		return $this->mask_url( $location );
+	}
+
+	/**
+	 * Keep plugins from redirecting a visitor from the REST API to the login page.
+	 *
+	 * Endpoints for OAuth and MCP do that, and one request to a public address then
+	 * tells the slug. Only with JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT, because
+	 * connecting an app while logged out, and logins of other providers that come
+	 * back through the REST API, rely on that redirect.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param mixed $location Redirect location URL.
+	 *
+	 * @return mixed
+	 */
+	public function guard_rest_redirect( mixed $location = '' ): mixed {
+		if ( ! is_string( $location ) || ! wp_is_serving_rest_request() || is_user_logged_in() || ! JPKCom_Hide_Login_Slug::is_named_in( $location ) ) {
+			return $location;
+		}
+
+		// Without a nonce core takes a logged-in browser for a visitor here.
+		if ( false !== wp_validate_auth_cookie( '', 'logged_in' ) ) {
+			return $location;
+		}
+
+		// Not deny(): somebody who is connecting an app has to know what to do.
+		nocache_headers();
+		wp_die(
+			esc_html__( 'Please log in to this website first, then reload this page.', 'jpkcom-hide-login' ),
+			esc_html__( 'Login required', 'jpkcom-hide-login' ),
+			[ 'response' => 401 ]
+		);
+	}
+
+	/**
+	 * The same for endpoints that return the redirect instead of sending it.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param mixed $response Response, passed through.
+	 *
+	 * @return mixed
+	 */
+	public function guard_rest_response( mixed $response = null ): mixed {
+		if ( $response instanceof \WP_HTTP_Response && 3 === intdiv( $response->get_status(), 100 ) ) {
+			$this->guard_rest_redirect( array_change_key_case( $response->get_headers() )['location'] ?? null );
+		}
+
+		return $response;
 	}
 
 	/**

@@ -47,7 +47,9 @@ The login page answers at `/slug/` **and** always at `/?slug`. The latter needs 
 Every item was a real defect. `tests/integration/run.php` covers them with a real WordPress.
 
 - **No exceptions by query parameter or `DOING_AJAX`.** `?wc-ajax=1` used to open `wp-login.php`. Only the scripts `admin-ajax.php` and `admin-post.php` are exempt.
-- **`auth_redirect()` gives the slug away** from places the path check does not see (`customize.php` on `setup_theme`, `async-upload.php`, WordPress 7.2's font-library and connectors pages via `admin-ajax.php`). `guard_auth_redirect()` on `auth_redirect_scheme` stops it. Do *not* guard `wp_redirect` instead: that breaks force-login plugins and the redirect after a front-end logout.
+- **`auth_redirect()` gives the slug away** from places the path check does not see (`customize.php` on `setup_theme`, `async-upload.php`, WordPress 7.2's font-library and connectors pages via `admin-ajax.php`). `guard_auth_redirect()` on `auth_redirect_scheme` stops it. Do *not* guard `wp_redirect` instead: that breaks force-login plugins, registrations and the redirect after a front-end logout (measured twice).
+- **Redirects to the login page from the REST API** (OAuth servers: AI Engine, ActivityPub, IndieAuth) disclose the slug, and that stays the default. `JPKCOM_HIDE_LOGIN_BLOCK_REST_REDIRECT` stops them. It must not become the default: connecting an app while logged out needs the redirect, and logins of other providers that return through a REST route (Nextend Social Login has such a path) would be refused. The guard needs both hooks, `wp_redirect` and `rest_post_dispatch`, because some endpoints return the `Location` header. It must check the login cookie itself: without a nonce core takes a logged-in browser for a visitor at the REST API.
+- **The login page is served on `init` 1, and that stays the default**, although other plugins of this kind use `wp_loaded`. At the slug `SCRIPT_NAME` is `index.php` and `is_login()` is false; maintenance, redirect and force-login code on `init` does not recognise the login page and answers with a loop, 301 or 503 (measured, also with Redirection's "Relocate Site"). The price is that captcha and SSO plugins that attach themselves on `init` are skipped at the slug without a message. `JPKCOM_HIDE_LOGIN_SERVE_LATE` is for those sites. The self-test then answers where the page is served, and an earlier "ok" does not outlive a test without an answer.
 - **postpass / confirmaction** are let through at `wp-login.php` because these addresses are public. `wp-login.php` takes its action from `$_REQUEST` (the body wins) and replaces it when `key` or `checkemail` is present, so all of them have to be checked.
 - **The recovery link must stay at `wp-login.php`**: core handles it before plugins load.
 - **Set `$GLOBALS['pagenow']` already on `plugins_loaded`**: core derives the page language and the recovery mail from it. Never change `$_SERVER`; the login form posts to the URL it was requested with.
@@ -153,7 +155,7 @@ Self-hosted GitHub-based update system:
 for t in tests/test-*.php; do php "$t"; done   # no WordPress needed
 
 tests/integration/lab up [wp-version]          # needs docker; PHP_VERSION=8.6 selects PHP
-php tests/integration/run.php [single|subdir|coredir|ms ...]
+php tests/integration/run.php [single|switches|subdir|coredir|ms ...]
 tests/integration/lab new demo single          # a site to play with: http://demo.lab.test:18099
 tests/integration/lab curl demo /wp-login.php -i
 tests/integration/lab down                     # removes everything
