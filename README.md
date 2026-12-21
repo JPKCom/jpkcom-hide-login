@@ -418,7 +418,7 @@ The login page is served before most plugins have finished loading, so that no m
 define( 'JPKCOM_HIDE_LOGIN_SERVE_LATE', true );
 ```
 
-The login page is then served after all plugins have loaded, as `wp-login.php` is without this plugin. `wp-login.php` and `wp-admin` are blocked as before. Before you log out, open the login URL in a private window: a plugin for maintenance, redirects or members-only access that recognises the login page by `wp-login.php` in the address, or by `is_login()`, does not recognise your slug and may answer in its place. `wp jpkcom-hide-login check`, the dashboard and Site Health warn if the server does not get the login page at your slug. If you are locked out, remove the line again.
+The login page is then served after all plugins have loaded, as `wp-login.php` is without this plugin. `wp-login.php` and `wp-admin` are blocked as before. Before you log out, open the login URL in a private window: a plugin for maintenance, redirects or members-only access that recognises the login page by `wp-login.php` in the address, or by `is_login()`, does not recognise your slug and may answer in its place. `wp jpkcom-hide-login check`, the dashboard and Site Health warn if the server does not get the login page at your slug. Repeat the test when you later activate a plugin for maintenance, redirects or members-only access: after a successful test the dashboard does not check again because of a new plugin, whereas `check` and Site Health test every time you run them. If you are locked out, remove the line again.
 
 #### Something else does not work
 
