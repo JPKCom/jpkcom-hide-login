@@ -116,7 +116,7 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * @return void
 	 */
 	public function init_hooks(): void {
-		add_filter( 'authenticate', [ $this, 'skip_password_check' ], 1 );
+		add_filter( 'authenticate', [ $this, 'skip_password_check' ], 1, 3 );
 		add_filter( 'authenticate', [ $this, 'check_login_attempts' ], 30, 2 );
 		add_action( 'wp_login_failed', [ $this, 'handle_failed_login' ], 10, 2 );
 		add_action( 'wp_login', [ $this, 'clear_login_attempts' ], 10, 2 );
@@ -152,13 +152,16 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * refuses it altogether to other websites, see is_foreign_xmlrpc().
 	 *
 	 * @since 1.3.0
-	 * @since 1.5.1 Refuses XML-RPC requests of other websites.
+	 * @since 1.5.1 Refuses XML-RPC requests of other websites, and knows the
+	 *              refusal of foreign logins.
 	 *
-	 * @param mixed $user User object, error or null.
+	 * @param mixed $user     User object, error or null.
+	 * @param mixed $username User name as entered.
+	 * @param mixed $password Password as entered.
 	 *
-	 * @return mixed The unchanged value, or a WP_Error for another website.
+	 * @return mixed The unchanged value, or a WP_Error for XML-RPC from another website.
 	 */
-	public function skip_password_check( mixed $user = null ): mixed {
+	public function skip_password_check( mixed $user = null, mixed $username = '', mixed $password = '' ): mixed {
 		if ( $this->is_foreign_xmlrpc() ) {
 			// This request is not counted, so nobody may check the password: not
 			// core, and no directory service or other plugin either. Otherwise the
@@ -172,6 +175,12 @@ class JPKCom_Hide_Login_Login_Protection {
 		$ip      = $this->ip_manager->get_current_ip();
 		$blocked = ! $this->is_exempt( $ip ) && $this->ip_manager->is_ip_blocked( $ip );
 		$xmlrpc  = defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST && 1 === JPKCom_Hide_Login_Settings::get( 'xmlrpc_app_passwords_only' );
+
+		// Without name and password there is nothing to save, and core has to find
+		// that out itself, or a mere link to the login page would show an error.
+		if ( ! $blocked && ! ( in_array( $username, [ '', null ], true ) && in_array( $password, [ '', null ], true ) ) ) {
+			$blocked = 0 !== $this->foreign_login_refused_until( $ip );
+		}
 
 		if ( $blocked || $xmlrpc ) {
 			remove_filter( 'authenticate', 'wp_authenticate_username_password', 20 );
@@ -194,14 +203,6 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * Not counting them is only safe because the password is not checked either:
 	 * scripts can send the same headers.
 	 *
-	 * Browsers say where a request comes from in Sec-Fetch-Site, but only to
-	 * addresses with HTTPS. For the others, and for old browsers, there is Origin,
-	 * which they send with every POST. Neither can be changed by the page.
-	 *
-	 * Apps and servers send neither header and are treated as ever. So are apps and
-	 * browser extensions that name themselves in Origin ("capacitor://localhost"),
-	 * which no website can do.
-	 *
 	 * @since 1.5.1
 	 *
 	 * @return bool
@@ -211,18 +212,8 @@ class JPKCom_Hide_Login_Login_Protection {
 			return false;
 		}
 
-		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared.
-		$site   = strtolower( trim( (string) wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ) );
-		$origin = strtolower( trim( (string) wp_unslash( $_SERVER['HTTP_ORIGIN'] ?? '' ) ) );
-		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-
-		$foreign = match ( true ) {
-			1 === preg_match( '#^(?!https?://)[a-z][a-z0-9+.-]*://#', $origin ) => false,
-			in_array( $site, [ 'cross-site', 'same-site' ], true )              => true,
-			in_array( $site, [ 'same-origin', 'none' ], true ), '' === $origin  => false,
-			// Also "null", which a page can bring about.
-			default => ! in_array( wp_parse_url( $origin, PHP_URL_HOST ), [ wp_parse_url( strtolower( home_url() ), PHP_URL_HOST ), wp_parse_url( strtolower( site_url() ), PHP_URL_HOST ) ], true ),
-		};
+		$origin  = $this->get_header( 'HTTP_ORIGIN' );
+		$foreign = $this->is_sent_by_other_website();
 
 		/**
 		 * Filters whether an XML-RPC request is refused because another website sent it.
@@ -240,9 +231,70 @@ class JPKCom_Hide_Login_Login_Protection {
 	}
 
 	/**
+	 * Whether another website makes the browser of a visitor send this login, or
+	 * this request for a reset mail, through a form.
+	 *
+	 * Unlike with XML-RPC the password is checked: the owner may have a login form
+	 * on another domain. Such logins only have a counter of their own, so that five
+	 * wrong ones do not close the login page for the visitor.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @return bool
+	 */
+	private function is_foreign_login(): bool {
+		// Where the filter lets an app in through XML-RPC, it is counted as ever.
+		return ! ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) && $this->is_sent_by_other_website();
+	}
+
+	/**
+	 * Whether the browser says that the request comes from another website.
+	 *
+	 * Browsers say so in Sec-Fetch-Site, but only to addresses with HTTPS. For the
+	 * others, and for old browsers, there is Origin, which they send with every
+	 * POST. Neither can be changed by the page, but scripts can send both.
+	 *
+	 * Apps and servers send neither header and are treated as ever. So are apps and
+	 * browser extensions that name themselves in Origin ("capacitor://localhost"),
+	 * which no website can do.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @return bool
+	 */
+	private function is_sent_by_other_website(): bool {
+		$site   = $this->get_header( 'HTTP_SEC_FETCH_SITE' );
+		$origin = $this->get_header( 'HTTP_ORIGIN' );
+
+		return match ( true ) {
+			1 === preg_match( '#^(?!https?://)[a-z][a-z0-9+.-]*://#', $origin ) => false,
+			in_array( $site, [ 'cross-site', 'same-site' ], true )              => true,
+			in_array( $site, [ 'same-origin', 'none' ], true ), '' === $origin  => false,
+			// Also "null", which a page can bring about.
+			default => ! in_array( wp_parse_url( $origin, PHP_URL_HOST ), [ wp_parse_url( strtolower( home_url() ), PHP_URL_HOST ), wp_parse_url( strtolower( site_url() ), PHP_URL_HOST ) ], true ),
+		};
+	}
+
+	/**
+	 * A request header in lower case, for comparisons only.
+	 *
+	 * @param string $name Key in $_SERVER.
+	 *
+	 * @return string Empty if it was not sent.
+	 */
+	private function get_header( string $name ): string {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared.
+		return strtolower( trim( (string) wp_unslash( $_SERVER[ $name ] ?? '' ) ) );
+	}
+
+	/**
 	 * Refuse a blocked address, whatever the credentials.
 	 *
+	 * After too many failed logins sent by other websites only such logins are
+	 * refused, in the same words.
+	 *
 	 * @since 1.2.7 Tolerates a non-string user name.
+	 * @since 1.5.1 Refuses foreign logins on their own.
 	 *
 	 * @param mixed $user     User object, WP_Error or null.
 	 * @param mixed $username Username used in login attempt.
@@ -258,20 +310,67 @@ class JPKCom_Hide_Login_Login_Protection {
 
 		$block = $this->ip_manager->get_block( $ip );
 
-		if ( null === $block ) {
+		if ( null !== $block ) {
+			jpkcom_hide_login_log( sprintf( 'Refused login attempt from blocked IP %s', $ip ) );
+
+			return new \WP_Error( 'jpkcom_hide_login_blocked', $this->blocked_message( $block['expiry'] ) );
+		}
+
+		$until = $this->foreign_login_refused_until( $ip );
+
+		// Core also asks when somebody merely opens the login page, for which a link
+		// on another website suffices. With these codes it does not take that for a
+		// failed login either. Anything else is an attempt, even without a name.
+		if ( 0 === $until || ( is_wp_error( $user ) && in_array( $user->get_error_code(), [ 'empty_username', 'empty_password' ], true ) ) ) {
 			return $user;
 		}
 
-		jpkcom_hide_login_log( sprintf( 'Refused login attempt from blocked IP %s', $ip ) );
+		jpkcom_hide_login_log( sprintf( 'Refused login attempt that another website sent from IP %s', $ip ) );
 
-		return new \WP_Error( 'jpkcom_hide_login_blocked', $this->blocked_message( $block['expiry'] ) );
+		return new \WP_Error( 'jpkcom_hide_login_blocked', $this->blocked_message( $until ) );
+	}
+
+	/**
+	 * Until when this login is refused because it comes from another website.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @param string $ip IP address.
+	 *
+	 * @return int Timestamp, 0 if it is not.
+	 */
+	private function foreign_login_refused_until( string $ip ): int {
+		if ( ! $this->is_foreign_login() || $this->is_exempt( $ip ) ) {
+			return 0;
+		}
+
+		return $this->get_foreign_refusal( $ip );
+	}
+
+	/**
+	 * Until when an address may not send logins from other websites.
+	 *
+	 * An entry of its own, not part of the counter: of many parallel guesses one
+	 * that has read the counter earlier would otherwise overwrite it.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @param string $ip IP address or client key.
+	 *
+	 * @return int Timestamp, 0 if it may.
+	 */
+	private function get_foreign_refusal( string $ip ): int {
+		$until = (int) JPKCom_Hide_Login_Settings::get_temp( $this->clearable_name( 'foreign_block', $ip ) );
+
+		return $until > time() ? $until : 0;
 	}
 
 	/**
 	 * Handle failed login attempt.
 	 *
 	 * @since 1.2.7 Tolerates foreign argument shapes.
-	 * @since 1.5.1 Does not count XML-RPC requests of other websites.
+	 * @since 1.5.1 Does not count XML-RPC requests of other websites, and counts
+	 *              other logins sent by them separately.
 	 *
 	 * @param mixed $username Username used in login attempt.
 	 * @param mixed $error    WP_Error object with error details, if provided.
@@ -286,16 +385,17 @@ class JPKCom_Hide_Login_Login_Protection {
 
 		$username = is_string( $username ) ? $username : '';
 		$ip       = $this->ip_manager->get_current_ip();
+		$foreign  = $this->is_foreign_login();
 
 		// An attempt that was refused *because* the address is blocked fires this
 		// hook too. Counting it would renew the block for as long as somebody
 		// keeps trying, and "try again in N minutes" would never come true.
-		if ( $this->is_exempt( $ip ) || $this->ip_manager->is_ip_blocked( $ip ) ) {
+		if ( $this->is_exempt( $ip ) || $this->ip_manager->is_ip_blocked( $ip ) || ( $foreign && 0 !== $this->get_foreign_refusal( $ip ) ) ) {
 			return;
 		}
 
 		$limit   = $this->count_for_account( $username );
-		$counter = $this->get_counter( $ip );
+		$counter = $this->get_counter( $ip, $foreign );
 		$account = $this->account_hash( $username );
 		$shared  = $this->ip_manager->is_shared_address( $ip );
 
@@ -311,20 +411,25 @@ class JPKCom_Hide_Login_Login_Protection {
 		$counter['failures'][ $account ] = ( $counter['failures'][ $account ] ?? 0 ) + 1;
 		$attempts                        = array_sum( $counter['failures'] );
 
-		/**
-		 * Fires after a failed login was counted.
-		 *
-		 * @since 1.3.0
-		 *
-		 * @param string $ip       Address of the visitor.
-		 * @param string $username User name as entered.
-		 * @param int    $attempts Failures of this address within the window.
-		 * @param int    $limit    Failures that lead to a block.
-		 */
-		do_action( 'jpkcom_hide_login_failed_login', $ip, $username, $attempts, $limit );
+		if ( ! $foreign ) {
+			/**
+			 * Fires after a failed login was counted.
+			 *
+			 * Not for logins that another website made the browser of a visitor
+			 * send: software that bans addresses would lock the visitor out.
+			 *
+			 * @since 1.3.0
+			 *
+			 * @param string $ip       Address of the visitor.
+			 * @param string $username User name as entered.
+			 * @param int    $attempts Failures of this address within the window.
+			 * @param int    $limit    Failures that lead to a block.
+			 */
+			do_action( 'jpkcom_hide_login_failed_login', $ip, $username, $attempts, $limit );
+		}
 
 		if ( $attempts < $limit ) {
-			$this->save_counter( $ip, $counter );
+			$this->save_counter( $ip, $counter, $foreign );
 
 			if ( is_wp_error( $error ) ) {
 				$remaining = $limit - $attempts;
@@ -341,21 +446,27 @@ class JPKCom_Hide_Login_Login_Protection {
 			return;
 		}
 
-		$level    = $this->next_level( $ip );
+		$level    = $this->next_level( $ip, $foreign );
 		$duration = $this->duration_for_level( $level );
+		$blocked  = $foreign
+			? JPKCom_Hide_Login_Settings::set_temp( $this->clearable_name( 'foreign_block', $ip ), time() + $duration, $duration )
+			: $this->ip_manager->block_ip( $ip, $duration, $level );
 
-		if ( ! $this->ip_manager->block_ip( $ip, $duration, $level ) ) {
+		if ( ! $blocked ) {
 			return;
 		}
 
 		// Otherwise the first typo after the block would renew it at once.
-		JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $ip ) );
+		JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $ip, $foreign ) );
 
 		if ( is_wp_error( $error ) ) {
 			$error->add( 'jpkcom_hide_login_blocked', $this->blocked_message( time() + $duration ) );
 		}
 
-		$this->report_block( $ip, $duration, $level, $username );
+		// The address is not blocked, and a firewall must not lock the visitor out.
+		if ( ! $foreign ) {
+			$this->report_block( $ip, $duration, $level, $username );
+		}
 	}
 
 	/**
@@ -533,7 +644,7 @@ class JPKCom_Hide_Login_Login_Protection {
 			];
 		}
 
-		JPKCom_Hide_Login_Settings::set_temp( $this->tried_name( $ip ), $tried, max( 1, $tried['end'] - time() ) );
+		JPKCom_Hide_Login_Settings::set_temp( $this->clearable_name( 'tried', $ip ), $tried, max( 1, $tried['end'] - time() ) );
 
 		return $tried['until'];
 	}
@@ -546,7 +657,7 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * @return array{end: int, until: int, names: array<string, string[]>} `until` is 0 unless refused.
 	 */
 	private function get_tried( string $ip ): array {
-		$tried = JPKCom_Hide_Login_Settings::get_temp( $this->tried_name( $ip ) );
+		$tried = JPKCom_Hide_Login_Settings::get_temp( $this->clearable_name( 'tried', $ip ) );
 
 		if ( ! is_array( $tried ) || ! is_array( $tried['names'] ?? null ) || (int) ( $tried['end'] ?? 0 ) <= time() ) {
 			return [
@@ -564,16 +675,18 @@ class JPKCom_Hide_Login_Login_Protection {
 	}
 
 	/**
-	 * Transient name of the application passwords an address has tried.
+	 * Transient name of something that is refused without being a block.
 	 *
-	 * Contains the generation, so that "Clear all" lifts these as well.
+	 * Contains the generation, so that "Clear all" lifts it as well.
 	 *
-	 * @param string $ip IP address or client key.
+	 * @param string $kind 'tried' for the application passwords an address has
+	 *                     tried, 'foreign_block' for logins from other websites.
+	 * @param string $ip   IP address or client key.
 	 *
 	 * @return string
 	 */
-	private function tried_name( string $ip ): string {
-		return 'tried_' . (int) JPKCom_Hide_Login_Settings::read( 'block_generation', 0 ) . '_' . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
+	private function clearable_name( string $kind, string $ip ): string {
+		return $kind . '_' . (int) JPKCom_Hide_Login_Settings::read( 'block_generation', 0 ) . '_' . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
 	}
 
 	/**
@@ -584,6 +697,7 @@ class JPKCom_Hide_Login_Login_Protection {
 	 *
 	 * @since 1.2.7 Tolerates foreign argument shapes.
 	 * @since 1.3.0 Keeps the failures of other accounts.
+	 * @since 1.5.1 In both counters.
 	 *
 	 * @param mixed $username Username used in login.
 	 * @param mixed $user     User object, if provided.
@@ -591,10 +705,15 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * @return void
 	 */
 	public function clear_login_attempts( mixed $username = '', mixed $user = null ): void {
-		$ip      = $this->ip_manager->get_current_ip();
-		$counter = $this->get_counter( $ip );
+		$ip = $this->ip_manager->get_current_ip();
 
-		if ( [] === $counter['failures'] ) {
+		// The key says whether other websites have sent them.
+		$counters = array_filter(
+			[ $this->get_counter( $ip, false ), $this->get_counter( $ip, true ) ],
+			static fn( array $counter ): bool => [] !== $counter['failures']
+		);
+
+		if ( [] === $counters ) {
 			return;
 		}
 
@@ -623,9 +742,13 @@ class JPKCom_Hide_Login_Login_Protection {
 			);
 		}
 
-		$counter['failures'] = array_diff_key( $counter['failures'], array_flip( array_map( [ $this, 'account_hash' ], $names ) ) );
+		$accounts = array_flip( array_map( [ $this, 'account_hash' ], $names ) );
 
-		$this->save_counter( $ip, $counter );
+		foreach ( $counters as $foreign => $counter ) {
+			$counter['failures'] = array_diff_key( $counter['failures'], $accounts );
+
+			$this->save_counter( $ip, $counter, (bool) $foreign );
+		}
 	}
 
 	/**
@@ -636,7 +759,12 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * the password. A blocked address may still ask for a mail, since that is
 	 * what people do who have forgotten theirs.
 	 *
+	 * Requests that another website sends have a limit per address of their own;
+	 * five of them would otherwise keep the visitor from asking. The limit per
+	 * account is common to all, since it protects whoever gets the mails.
+	 *
 	 * @since 1.3.0
+	 * @since 1.5.1 Counts requests of other websites separately per address.
 	 *
 	 * @param mixed $errors    WP_Error object the caller checks afterwards.
 	 * @param mixed $user_data User object, or false if there is no such account.
@@ -660,7 +788,7 @@ class JPKCom_Hide_Login_Login_Protection {
 			$name = isset( $_POST['user_login'] ) && is_string( $_POST['user_login'] ) ? sanitize_text_field( wp_unslash( $_POST['user_login'] ) ) : '';
 		}
 
-		$limits = [ $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) ) => self::RESET_LIMIT ];
+		$limits = [ ( $this->is_foreign_login() ? 'foreign_' : '' ) . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) ) => self::RESET_LIMIT ];
 
 		if ( '' !== $name ) {
 			$limits[ $this->account_hash( $name ) ] = self::RESET_LIMIT * self::ACCOUNT_FACTOR;
@@ -683,10 +811,11 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * Lift the block of an address and forget its history.
 	 *
 	 * @since 1.3.0
+	 * @since 1.5.1 Also lifts the refusal of logins from other websites.
 	 *
 	 * @param string $ip IP address, or IPv6 /64 range as listed.
 	 *
-	 * @return bool True if it was blocked.
+	 * @return bool True if it was blocked, or something was refused to it.
 	 */
 	public function unblock( string $ip ): bool {
 		$key = $this->ip_manager->get_client_key( $ip );
@@ -695,12 +824,15 @@ class JPKCom_Hide_Login_Login_Protection {
 			return false;
 		}
 
-		JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $key ) );
-		JPKCom_Hide_Login_Settings::delete_temp( 'strikes_' . $this->ip_manager->hash_ip( $key ) );
+		foreach ( [ false, true ] as $foreign ) {
+			JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $key, $foreign ) );
+			JPKCom_Hide_Login_Settings::delete_temp( $this->strikes_name( $key, $foreign ) );
+		}
 
-		// Evaluated first: both have to go.
-		$refused = $this->get_tried( $key )['until'] > time();
-		JPKCom_Hide_Login_Settings::delete_temp( $this->tried_name( $key ) );
+		// Evaluated first: all have to go.
+		$refused = $this->get_tried( $key )['until'] > time() || 0 !== $this->get_foreign_refusal( $key );
+		JPKCom_Hide_Login_Settings::delete_temp( $this->clearable_name( 'tried', $key ) );
+		JPKCom_Hide_Login_Settings::delete_temp( $this->clearable_name( 'foreign_block', $key ) );
 
 		return $this->ip_manager->unblock_ip( $key ) || $refused;
 	}
@@ -773,11 +905,12 @@ class JPKCom_Hide_Login_Login_Protection {
 	/**
 	 * How many blocks an address had within a day, the coming one included.
 	 *
-	 * @param string $ip IP address.
+	 * @param string $ip      IP address.
+	 * @param bool   $foreign Whether this is about logins from other websites only.
 	 *
 	 * @return int
 	 */
-	private function next_level( string $ip ): int {
+	private function next_level( string $ip, bool $foreign ): int {
 		// An undeclared proxy may stand for many visitors; blocking them all for a
 		// day would do more harm than good. An attacker can pretend to be one and
 		// then gets the configured duration every time, as before 1.3.0.
@@ -785,7 +918,7 @@ class JPKCom_Hide_Login_Login_Protection {
 			return 1;
 		}
 
-		$name  = 'strikes_' . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
+		$name  = $this->strikes_name( $ip, $foreign );
 		$last  = JPKCom_Hide_Login_Settings::get_temp( $name );
 		$level = is_array( $last ) ? (int) ( $last['level'] ?? 0 ) : 0;
 
@@ -915,12 +1048,16 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * The window starts with the first failure and is not extended. Otherwise the
 	 * typing errors of an office behind one address would add up over hours.
 	 *
-	 * @param string $ip IP address.
+	 * Logins that other websites send have a second counter with the same rules:
+	 * any website can bring them about, but any script can pretend to be one.
+	 *
+	 * @param string $ip      IP address.
+	 * @param bool   $foreign Whether to return those that other websites have sent.
 	 *
 	 * @return array{end: int, failures: array<string, int>} `end` is 0 if there are none.
 	 */
-	private function get_counter( string $ip ): array {
-		$counter = JPKCom_Hide_Login_Settings::get_temp( $this->counter_name( $ip ) );
+	private function get_counter( string $ip, bool $foreign ): array {
+		$counter = JPKCom_Hide_Login_Settings::get_temp( $this->counter_name( $ip, $foreign ) );
 
 		// Versions before 1.3.0 stored a number under the same name.
 		if ( ! is_array( $counter ) || ! is_array( $counter['failures'] ?? null ) || (int) ( $counter['end'] ?? 0 ) <= time() ) {
@@ -941,16 +1078,17 @@ class JPKCom_Hide_Login_Login_Protection {
 	 *
 	 * @param string $ip      IP address.
 	 * @param array  $counter As returned by get_counter().
+	 * @param bool   $foreign Whether these are the ones other websites have sent.
 	 *
 	 * @return void
 	 */
-	private function save_counter( string $ip, array $counter ): void {
+	private function save_counter( string $ip, array $counter, bool $foreign ): void {
 		if ( [] === $counter['failures'] ) {
-			JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $ip ) );
+			JPKCom_Hide_Login_Settings::delete_temp( $this->counter_name( $ip, $foreign ) );
 			return;
 		}
 
-		JPKCom_Hide_Login_Settings::set_temp( $this->counter_name( $ip ), $counter, max( 1, $counter['end'] - time() ) );
+		JPKCom_Hide_Login_Settings::set_temp( $this->counter_name( $ip, $foreign ), $counter, max( 1, $counter['end'] - time() ) );
 	}
 
 	/**
@@ -959,12 +1097,25 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * The counter stores neither address nor user name; both appear only as
 	 * salted hashes.
 	 *
-	 * @param string $ip IP address or client key.
+	 * @param string $ip      IP address or client key.
+	 * @param bool   $foreign Whether for logins from other websites.
 	 *
 	 * @return string
 	 */
-	private function counter_name( string $ip ): string {
-		return 'attempts_' . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
+	private function counter_name( string $ip, bool $foreign ): string {
+		return ( $foreign ? 'foreign_attempts_' : 'attempts_' ) . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
+	}
+
+	/**
+	 * Transient name of the number of blocks an address had lately.
+	 *
+	 * @param string $ip      IP address or client key.
+	 * @param bool   $foreign Whether for logins from other websites.
+	 *
+	 * @return string
+	 */
+	private function strikes_name( string $ip, bool $foreign ): string {
+		return ( $foreign ? 'foreign_strikes_' : 'strikes_' ) . $this->ip_manager->hash_ip( $this->ip_manager->get_client_key( $ip ) );
 	}
 
 	/**

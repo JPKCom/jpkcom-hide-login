@@ -6,10 +6,11 @@
  * unnoticed there - up to 1.2.14 that hid half a dozen of each. This runner
  * walks the real request paths in four layouts: a single site, WordPress in a
  * subdirectory, core in its own directory and a subdirectory multisite. The
- * switches of 1.5.0 have a site of their own.
+ * switches of 1.5.0 have a site of their own, and so do logins that other
+ * websites send.
  *
  *     tests/integration/lab up [wp-version]
- *     php tests/integration/run.php [single|switches|subdir|coredir|ms ...]
+ *     php tests/integration/run.php [single|switches|foreign|subdir|coredir|ms ...]
  *     tests/integration/lab down
  *
  * @package JPKCom_Hide_Login
@@ -106,6 +107,14 @@ add_filter( 'pre_wp_mail', function ( $r, $a ) {
 	return true;
 }, 10, 2 );
 PHP;
+
+/** What a browser says about a request that a page of another website sends. */
+const FOREIGN = [
+	'HTTPS'                       => [ '-H', 'Sec-Fetch-Site: cross-site', '-H', 'Origin: https://evil.example' ],
+	'HTTPS, a neighbour'          => [ '-H', 'Sec-Fetch-Site: same-site', '-H', 'Origin: http://evil.lab.test:18099' ],
+	'no HTTPS, so only an Origin' => [ '-H', 'Origin: http://evil.example' ],
+	'Origin: null'                => [ '-H', 'Origin: null' ],
+];
 
 function leaks( array $r, string $slug = SLUG ): bool { return str_contains( $r['location'] . $r['head'] . $r['body'], $slug ); }
 function form( array $r ): bool { return 200 === $r['status'] && str_contains( $r['body'], 'id="loginform"' ); }
@@ -345,14 +354,8 @@ function test_single(): void {
 	$s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
 	// Stand-ins for a directory service and for a plugin that ignores the errors of others.
 	$s->mu( 'directory.php', "foreach ( [ 10, 50 ] as \$at ) { add_filter( 'authenticate', function ( \$u, \$n, \$p ) { if ( 'directory' === \$p ) { file_put_contents( WP_CONTENT_DIR . '/asked.log', 'x', FILE_APPEND ); return get_user_by( 'login', 'admin' ); } return \$u; }, \$at, 3 ); }\nadd_filter( 'wp_is_application_passwords_available', '__return_true' );" );
-	$app     = $s->wp( 'user', 'application-password', 'create', 'admin', 'xmlrpc', '--porcelain' );
-	$foreign = [
-		'cross-site'                  => [ '-H', 'Sec-Fetch-Site: cross-site', '-H', 'Origin: https://evil.example' ],
-		'same-site'                   => [ '-H', 'Sec-Fetch-Site: same-site', '-H', 'Origin: http://evil.lab.test:18099' ],
-		'no HTTPS, so only an Origin' => [ '-H', 'Origin: http://evil.example' ],
-		'Origin: null'                => [ '-H', 'Origin: null' ],
-	];
-	foreach ( $foreign as $name => $headers ) {
+	$app = $s->wp( 'user', 'application-password', 'create', 'admin', 'xmlrpc', '--porcelain' );
+	foreach ( FOREIGN as $name => $headers ) {
 		$ip      = Site::single_ip();
 		$headers = [ '-H', 'Content-Type: text/plain;charset=UTF-8', ...$headers ];
 		for ( $i = 0; $i < 6; $i++ ) {
@@ -380,7 +383,7 @@ function test_single(): void {
 	$multi = '<?xml version="1.0"?><methodCall><methodName>system.multicall</methodName><params><param><value><array><data>' . $call( 'w1' ) . $call( 'w2' ) . $call( 'pw-admin' ) . '</data></array></value></param></params></methodCall>';
 	$ip    = Site::single_ip();
 	for ( $i = 0; $i < 6; $i++ ) {
-		$r = $s->get( '/xmlrpc.php', [ ...$foreign['cross-site'], '-d', $multi ], $ip );
+		$r = $s->get( '/xmlrpc.php', [ ...FOREIGN['HTTPS'], '-d', $multi ], $ip );
 	}
 	chk( 'system.multicall of another website: refused', ! str_contains( $r['body'], 'isAdmin' ) && 3 === substr_count( $r['body'], '<int>403</int>' ), brief( $r ) );
 	chk( 'and not counted', 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
@@ -740,6 +743,133 @@ function test_switches(): void {
 	check_debug_log( $s );
 }
 
+function test_foreign(): void {
+	section( 'Logins that another website sends' );
+	$s = new Site( 'itforeign', 'single' );
+	$L = '/' . SLUG . '/';
+	$s->wp( 'jpkcom-hide-login', 'set-slug', SLUG );
+	$s->wp( 'config', 'set', 'JPKCOM_HIDE_LOGIN_LOG_BLOCKS', 'true', '--raw' );
+	$s->mu( 'mails.php', MAIL_TRAP );
+	// A login form on the front end, a directory service, a plugin that counts how
+	// often a password is checked, and a firewall that bans whom it hears of.
+	$s->mu( 'front.php', "add_action( 'template_redirect', function () {
+		if ( ! isset( \$_POST['front'] ) ) { return; }
+		\$u = wp_signon( [ 'user_login' => wp_unslash( \$_POST['front'] ), 'user_password' => wp_unslash( \$_POST['secret'] ) ] );
+		die( is_wp_error( \$u ) ? implode( ',', \$u->get_error_codes() ) . ' ' . implode( ' ', \$u->get_error_messages() ) : 'welcome' );
+	} );
+	function it_log( \$file ) { file_put_contents( WP_CONTENT_DIR . '/' . \$file, 'x', FILE_APPEND ); }
+	add_filter( 'check_password', function ( \$ok ) { it_log( 'checked.log' ); return \$ok; } );
+	add_filter( 'authenticate', fn( \$u, \$n, \$p ) => 'directory' === \$p ? get_user_by( 'login', 'admin' ) : \$u, 10, 3 );
+	add_action( 'jpkcom_hide_login_ip_blocked', fn() => it_log( 'firewall.log' ) );
+	add_action( 'jpkcom_hide_login_failed_login', fn() => it_log( 'firewall.log' ) );" );
+	foreach ( [ 'anna', 'bert' ] as $user ) {
+		$s->wp( 'user', 'create', $user, "{$user}@example.com" );
+	}
+	$count = static fn( string $file ): int => strlen( $s->exec( "cat wp-content/{$file} 2>/dev/null" ) );
+	$own   = [ '-H', 'Sec-Fetch-Site: same-origin', '-H', "Origin: {$s->host}" ];
+	$page  = static fn( string $pw, string $ip, array $headers, string $user = 'admin' ) => $s->get( $L, [ ...$headers, '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check', '-d', "log={$user}&pwd={$pw}" ], $ip );
+	$front = static fn( string $pw, string $ip, array $headers ) => $s->get( '/', [ ...$headers, '-d', "front=admin&secret={$pw}" ], $ip );
+	$in    = static fn( array $r ): bool => 302 === $r['status'] && str_ends_with( $r['location'], '/wp-admin/' ) || 'welcome' === $r['body'];
+	$text  = static fn( array $r ): string => errors( $r ) ?: $r['body'];
+
+	foreach ( [ 'login page' => $page, 'front-end form' => $front ] as $form => $send ) {
+		foreach ( FOREIGN as $name => $headers ) {
+			$ip    = Site::single_ip();
+			$first = $send( 'pw-admin', $ip, $headers );
+			for ( $i = 0; $i < 6; $i++ ) {
+				$wrong = $send( 'wrong', $ip, $headers );
+			}
+			$checked = $count( 'checked.log' );
+			$right   = $send( 'pw-admin', $ip, $headers );
+			chk( "{$form}, {$name}: the right password works, so a form on another domain does", $in( $first ), brief( $first ) );
+			chk( "{$form}, {$name}: after five wrong ones it is refused, like a wrong one", ! $in( $right ) && str_contains( $text( $right ), 'Too many failed login attempts' ) && $text( $right ) === $text( $wrong ), $text( $right ) );
+			chk( "{$form}, {$name}: without checking it", $checked === $count( 'checked.log' ) && $checked > 0 );
+			chk( "{$form}, {$name}: a directory service does not help", ! $in( $send( 'directory', $ip, $headers ) ) );
+			$r = $s->get( $L, $headers, $ip );
+			chk( "{$form}, {$name}: a link to the login page shows no error", form( $r ) && '' === errors( $r ), errors( $r ) );
+			chk( "{$form}, {$name}: the visitor can log in everywhere", $in( $page( 'pw-admin', $ip, $own ) ) && $in( $front( 'pw-admin', $ip, $own ) ) && $in( $page( 'pw-admin', $ip, [] ) ) );
+			$last = $ip;
+		}
+	}
+
+	section( 'Neither the list of blocks nor a firewall knows of it' );
+	chk( 'no entry in the list', ! str_contains( $s->wp( 'jpkcom-hide-login', 'blocked', 'list' ), '8.8.4.' ) );
+	chk( 'no line for fail2ban', ! str_contains( $s->exec( 'cat wp-content/debug.log 2>/dev/null' ), 'blocked ip=' ) );
+	chk( 'no hook that names the address', 0 === $count( 'firewall.log' ) );
+	$cross = FOREIGN['HTTPS'];
+	chk( 'blocked remove lifts it and says so', str_contains( $s->wp( 'jpkcom-hide-login', 'blocked', 'remove', $last ), 'no longer blocked' ) && $in( $page( 'pw-admin', $last, $cross ) ) );
+	$refuse = static function () use ( $page, $cross ): string {
+		$ip = Site::single_ip();
+		for ( $i = 0; $i < 5; $i++ ) {
+			$page( 'wrong', $ip, $cross );
+		}
+		return $ip;
+	};
+	$ip  = $refuse();
+	$out = $s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
+	chk( 'so does blocked clear, without claiming that there was nothing to do', $in( $page( 'pw-admin', $ip, $cross ) ) && ! str_contains( $out, 'Nothing to clear' ), $out );
+	$j = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+	$settings = static fn(): string => $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ] )['body'];
+	$click    = static function ( string $action, string $ip = '' ) use ( $s, $j, $settings ): void {
+		preg_match( '#name="action" value="jpkcom_hide_login_' . $action . '".*?</form>#s', $settings(), $f );
+		preg_match( '#name="jpkcom_hide_login_nonce" value="([^"]+)"#', $f[0] ?? '', $w );
+		$s->get( '/wp-admin/admin-post.php', [ '-b', $j, '-d', "action=jpkcom_hide_login_{$action}&jpkcom_hide_login_nonce=" . ( $w[1] ?? '' ) . "&whitelist_ip={$ip}" ] );
+	};
+	$ip   = $refuse();
+	$html = $settings();
+	chk( 'the settings page lists no address but says that there may be refusals', str_contains( $html, 'No IPs are currently blocked.' ) && str_contains( $html, 'not listed' ) );
+	$click( 'clear_blocks' );
+	chk( 'and its button "Clear all" lifts them while the list is empty', $in( $page( 'pw-admin', $ip, $cross ) ) );
+	$listed = Site::single_ip();
+	// Accounts of their own from here on: "admin" counts as under attack by now.
+	for ( $i = 0; $i < 5; $i++ ) {
+		$page( 'wrong', $listed, $own, 'anna' );
+	}
+	chk( 'normal failures are reported as ever', 6 === $count( 'firewall.log' ) && str_contains( $s->exec( 'cat wp-content/debug.log' ), "blocked ip={$listed} duration=600 level=1" ) );
+	chk( 'and refuse foreign logins too', ! $in( $page( 'pw-admin', $listed, $cross ) ) );
+	$ip = $refuse(); // The form is only there because $listed is blocked.
+	$click( 'unblock', $ip );
+	chk( 'the button "Unblock" lifts it', $in( $page( 'pw-admin', $ip, $cross ) ) );
+	$ip = $refuse();
+	$click( 'clear_blocks' );
+	chk( 'the button "Clear all" lifts it together with the blocks', $in( $page( 'pw-admin', $ip, $cross ) ) && $in( $page( 'pw-admin', $listed, $own ) ) );
+
+	section( 'Scripts gain little' );
+	$ip = Site::single_ip();
+	$s->exec( 'rm -f wp-content/checked.log' );
+	for ( $i = 0; $i < 9; $i++ ) {
+		$page( 'wrong', $ip, $cross, 'bert' );
+		$page( 'wrong', $ip, [], 'bert' );
+	}
+	chk( 'whoever sends both kinds gets one more budget of the same size', 10 === $count( 'checked.log' ), (string) $count( 'checked.log' ) );
+	$ip = Site::single_ip();
+	sh( [ 'bash', '-c', "seq 30 | xargs -P 30 -I{} curl -s -o /dev/null --resolve {$s->name}.lab.test:18099:127.0.0.1 -H 'X-Forwarded-For: {$ip}' -H 'Sec-Fetch-Site: cross-site' -H 'Cookie: wordpress_test_cookie=WP%20Cookie%20check' -d 'log=admin&pwd=wrong' '{$s->host}{$L}?{}'" ] );
+	$r = $page( 'pw-admin', $ip, $cross );
+	chk( 'a burst of parallel guesses ends in a refusal of ten minutes', str_contains( errors( $r ), 'try again in 10 minutes' ), brief( $r ) );
+	chk( 'and leaves the login page open', $in( $page( 'pw-admin', $ip, $own ) ) );
+
+	section( 'Password-reset mails' );
+	$ip    = Site::single_ip();
+	$reset = static fn( array $headers ) => $s->get( $L . '?action=lostpassword', [ ...$headers, '-d', 'user_login=admin' ], $ip );
+	$s->mails();
+	for ( $i = 0; $i < 7; $i++ ) {
+		$reset( $cross );
+	}
+	$sent = count( $s->mails() );
+	chk( 'another website can have five sent', 5 === $sent, (string) $sent );
+	$reset( $own );
+	chk( 'and the visitor can still ask for one', 1 === count( $s->mails() ) );
+
+	section( 'Uninstall' );
+	$refuse();
+	$rows = static fn(): string => $s->wp( 'db', 'query', "SELECT COUNT(*) FROM wp_options WHERE option_name LIKE '%jpkcom\\_hide\\_login\\_foreign%' OR option_name LIKE '%jpkcom\\_hide\\_login\\_resets\\_foreign%'", '--skip-column-names' );
+	chk( 'there is something to remove', (int) $rows() > 3, $rows() );
+	check_debug_log( $s );
+	$s->wp( 'plugin', 'uninstall', 'jpkcom-hide-login', '--deactivate' );
+	chk( 'and it goes, even if the settings stay', '0' === $rows(), $rows() );
+}
+
 function test_subdir(): void {
 	section( 'WordPress in a subdirectory' );
 	$s = new Site( 'itsubdir', 'subdir' );
@@ -809,6 +939,21 @@ function test_ms(): void {
 		chk( "ability get-status on a subsite, {$user}: {$status}", $status === $r['status'] && ! leaks( $r ), brief( $r ) );
 	}
 
+	$ip   = Site::single_ip();
+	$send = static fn( string $site, string $pw, array $headers ) => $s->get( $site . $L, [ ...$headers, '-H', 'Cookie: wordpress_test_cookie=WP%20Cookie%20check', '-d', "log=admin&pwd={$pw}" ], $ip );
+	for ( $i = 0; $i < 5; $i++ ) {
+		$send( 0 === $i % 2 ? '' : '/site2', 'wrong', FOREIGN['HTTPS'] );
+	}
+	foreach ( [ '' => 'main site', '/site2' => 'subsite' ] as $site => $name ) {
+		$r = $send( $site, 'pw-admin', FOREIGN['HTTPS'] );
+		chk( "logins sent by other websites are counted across the network, {$name}", str_contains( errors( $r ), 'Too many failed login attempts' ), brief( $r ) );
+		chk( "but the visitor can log in, {$name}", 302 === $send( $site, 'pw-admin', [] )['status'] );
+	}
+	$where = $s->wp( 'db', 'query', "SELECT ( SELECT COUNT(*) FROM wp_sitemeta WHERE meta_key LIKE '%hide\\_login\\_foreign%' ) > 0, ( SELECT COUNT(*) FROM wp_options WHERE option_name LIKE '%hide\\_login\\_foreign%' ), ( SELECT COUNT(*) FROM wp_2_options WHERE option_name LIKE '%hide\\_login\\_foreign%' )", '--skip-column-names' );
+	chk( 'and stored in one place', "1\t0\t0" === $where, $where );
+	$s->wp( 'jpkcom-hide-login', 'blocked', 'remove', $ip );
+	chk( 'where unblocking finds it', 302 === $send( '/site2', 'pw-admin', FOREIGN['HTTPS'] )['status'] );
+
 	section( 'Signup' );
 	$s->wp( 'network', 'meta', 'update', '1', 'registration', 'user' );
 	$g = $s->get( $L . '?action=signup' );
@@ -862,7 +1007,7 @@ function test_ms(): void {
 	check_debug_log( $s );
 }
 
-foreach ( array_slice( $argv, 1 ) ?: [ 'single', 'switches', 'subdir', 'coredir', 'ms' ] as $layout ) {
+foreach ( array_slice( $argv, 1 ) ?: [ 'single', 'switches', 'foreign', 'subdir', 'coredir', 'ms' ] as $layout ) {
 	( 'test_' . $layout )();
 }
 
