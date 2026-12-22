@@ -53,9 +53,9 @@ function pin_normalise_updater( string $source, string $namespace, string $slug 
 }
 
 // Normalised SHA256 of jpkcom-allow-blocks/includes/class-plugin-updater.php
-// (updater 1.5.0), the same value jpkcom-harden-trim pins. Bump it only
+// (updater 1.5.2), the same value jpkcom-harden-trim pins. Bump it only
 // together with a family-wide updater release.
-const PIN_FAMILY_UPDATER_SHA256 = '76d2e1eafa07f75abf961eb4d77aca3e608be55878f446f8f6da9c817082ce45';
+const PIN_FAMILY_UPDATER_SHA256 = 'a959ba3de17fb5e9cdaac46bc1a1c636344ed6e41051d1ac18edec7dc7d9334b';
 
 $updater    = (string) file_get_contents( $root . '/includes/class-plugin-updater.php' );
 $normalised = pin_normalise_updater( $updater, 'JPKComHideLoginGitUpdate', 'jpkcom-hide-login' );

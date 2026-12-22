@@ -721,24 +721,24 @@ msgstr "Bitte melde dich zuerst auf dieser Website an und lade dann diese Seite 
 msgid "Login required"
 msgstr "Anmeldung erforderlich"
 
-#: includes/class-plugin-updater.php:744
-#: includes/class-plugin-updater.php:1114
-#: includes/class-plugin-updater.php:1149
-msgid "Security verification failed: the update manifest could not be loaded, so the package cannot be verified."
-msgstr "Sicherheitsprüfung fehlgeschlagen: Das Update-Manifest konnte nicht geladen werden, das Paket lässt sich daher nicht verifizieren."
+#: includes/class-plugin-updater.php:889
+#: includes/class-plugin-updater.php:1338
+#: includes/class-plugin-updater.php:1374
+msgid "The update information is not available at the moment. Please try again later."
+msgstr "Die Update-Informationen sind im Moment nicht verfügbar. Bitte versuche es später noch einmal."
 
-#: includes/class-plugin-updater.php:1121
+#: includes/class-plugin-updater.php:1345
 msgid "Security verification failed: the update manifest contains no SHA-256 checksum, so the package cannot be verified."
 msgstr "Sicherheitsprüfung fehlgeschlagen: Das Update-Manifest enthält keine SHA-256-Prüfsumme, das Paket lässt sich daher nicht verifizieren."
 
 #. translators: %s: Error message from the failed download
-#: includes/class-plugin-updater.php:1161
+#: includes/class-plugin-updater.php:1386
 #, php-format
 msgid "Download failed: %s"
 msgstr "Download fehlgeschlagen: %s"
 
 #. translators: 1: expected SHA-256 hash, 2: calculated SHA-256 hash
-#: includes/class-plugin-updater.php:1226
+#: includes/class-plugin-updater.php:1451
 #, php-format
 msgid "Security verification failed: Plugin checksum mismatch. Expected: %1$s, Got: %2$s"
 msgstr "Sicherheitsprüfung fehlgeschlagen: Prüfsumme des Plugins stimmt nicht. Erwartet: %1$s, erhalten: %2$s"

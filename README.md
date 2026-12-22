@@ -488,6 +488,9 @@ There is nothing to do when updating. Only a browser app on another domain or su
 * **Changed:** the hooks `jpkcom_hide_login_failed_login` and `jpkcom_hide_login_ip_blocked`, the line for fail2ban and the notification about repeated blocks leave out logins sent by other websites. Otherwise a firewall would lock out the visitor instead
 * **Changed:** the button "Clear All Blocked IPs" is always there, not only while an address is listed, because it also lifts refusals that are not in the list: of logins sent by other websites, and of application passwords. `wp jpkcom-hide-login blocked clear` says so too
 * **Added:** the filter `jpkcom_hide_login_foreign_xmlrpc`, for a browser app of your own on another domain or subdomain
+* **Fixed:** every JPKCom plugin looked up the address of the update server on every page view. That normally takes milliseconds, but while the name service (DNS) of the server did not answer, each plugin delayed every page by up to ten seconds. The lookup now only happens when updates are actually requested (updater 1.5.2)
+* **Fixed:** after a failed request to the update server, "View details" and a clicked update of a JPKCom plugin were refused for up to an hour with a message about a failed security verification, and `wp plugin update <plugin>` answered "already updated". All three now ask the server again, and say that the update information is not available if that is the reason; `wp plugin update <plugin>` then ends with an error (exit code 1) instead of success. The checksum check of every package is unchanged
+* **Added:** "Check again" on the Updates screen now also asks for new versions of the JPKCom plugins. Until now a new release could take up to 30 hours to appear there
 
 ### 1.5.0
 
