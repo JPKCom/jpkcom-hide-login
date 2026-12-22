@@ -78,6 +78,8 @@ $GLOBALS['__transients'] = [];
 [ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'clear' ] ) );
 chk( 'nothing blocked: exit 0', ! $halted, json_encode( $log ) );
 chk( 'nothing blocked: says so', 1 === count( $log ) && str_starts_with( $log[0], 'success: ' ) && str_contains( $log[0], 'No IPs' ), json_encode( $log ) );
+// Logins sent by other websites and application passwords are refused without an entry in the list.
+chk( 'nothing blocked: does not claim that there was nothing to lift', ! str_contains( $log[0], 'Nothing to clear' ) && str_contains( $log[0], 'not listed' ), json_encode( $log ) );
 $ipm->block_ip( '203.0.113.9', 60 );
 [ $log, $halted ] = run_cli( static fn() => $cli->blocked( [ 'clear' ] ) );
 chk( 'one block: exit 0, cleared', ! $halted && [ 'success: All blocked IPs have been cleared.' ] === $log, json_encode( $log ) );

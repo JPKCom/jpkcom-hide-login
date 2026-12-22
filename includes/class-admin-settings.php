@@ -512,6 +512,7 @@ class JPKCom_Hide_Login_Admin_Settings {
 
 		if ( [] === $blocked ) {
 			printf( '<p>%s</p>', esc_html__( 'No IPs are currently blocked.', 'jpkcom-hide-login' ) );
+			$this->render_clear_button();
 			return;
 		}
 		?>
@@ -538,9 +539,26 @@ class JPKCom_Hide_Login_Admin_Settings {
 				<?php endforeach; ?>
 			</tbody>
 		</table>
+		<?php
+		$this->render_clear_button();
+	}
+
+	/**
+	 * Render the button that lifts everything, whether an address is listed or not.
+	 *
+	 * Logins sent by other websites and application passwords are refused without
+	 * an entry in the list, so an empty list does not mean that there is nothing.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @return void
+	 */
+	private function render_clear_button(): void {
+		?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<?php $this->form_fields( 'clear_blocks' ); ?>
 			<p><button type="submit" class="button"><?php esc_html_e( 'Clear All Blocked IPs', 'jpkcom-hide-login' ); ?></button></p>
+			<p class="description"><?php esc_html_e( 'This also lifts refusals that are not listed: of logins sent by other websites, and of application passwords.', 'jpkcom-hide-login' ); ?></p>
 		</form>
 		<?php
 	}

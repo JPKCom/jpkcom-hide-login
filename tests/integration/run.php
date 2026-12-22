@@ -800,9 +800,22 @@ function test_foreign(): void {
 		}
 		return $ip;
 	};
-	$ip = $refuse();
-	$s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
-	chk( 'so does blocked clear', $in( $page( 'pw-admin', $ip, $cross ) ) );
+	$ip  = $refuse();
+	$out = $s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
+	chk( 'so does blocked clear, without claiming that there was nothing to do', $in( $page( 'pw-admin', $ip, $cross ) ) && ! str_contains( $out, 'Nothing to clear' ), $out );
+	$j = jar();
+	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
+	$settings = static fn(): string => $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ] )['body'];
+	$click    = static function ( string $action, string $ip = '' ) use ( $s, $j, $settings ): void {
+		preg_match( '#name="action" value="jpkcom_hide_login_' . $action . '".*?</form>#s', $settings(), $f );
+		preg_match( '#name="jpkcom_hide_login_nonce" value="([^"]+)"#', $f[0] ?? '', $w );
+		$s->get( '/wp-admin/admin-post.php', [ '-b', $j, '-d', "action=jpkcom_hide_login_{$action}&jpkcom_hide_login_nonce=" . ( $w[1] ?? '' ) . "&whitelist_ip={$ip}" ] );
+	};
+	$ip   = $refuse();
+	$html = $settings();
+	chk( 'the settings page lists no address but says that there may be refusals', str_contains( $html, 'No IPs are currently blocked.' ) && str_contains( $html, 'not listed' ) );
+	$click( 'clear_blocks' );
+	chk( 'and its button "Clear all" lifts them while the list is empty', $in( $page( 'pw-admin', $ip, $cross ) ) );
 	$listed = Site::single_ip();
 	// Accounts of their own from here on: "admin" counts as under attack by now.
 	for ( $i = 0; $i < 5; $i++ ) {
@@ -810,20 +823,12 @@ function test_foreign(): void {
 	}
 	chk( 'normal failures are reported as ever', 6 === $count( 'firewall.log' ) && str_contains( $s->exec( 'cat wp-content/debug.log' ), "blocked ip={$listed} duration=600 level=1" ) );
 	chk( 'and refuse foreign logins too', ! $in( $page( 'pw-admin', $listed, $cross ) ) );
-	$j = jar();
-	$s->login( $L, 'admin', 'pw-admin', Site::ip(), $j );
-	$click = static function ( string $action, string $ip = '' ) use ( $s, $j ): void {
-		$html = $s->get( '/wp-admin/options-general.php?page=jpkcom-hide-login', [ '-b', $j ] )['body'];
-		preg_match( '#name="action" value="jpkcom_hide_login_' . $action . '".*?</form>#s', $html, $f );
-		preg_match( '#name="jpkcom_hide_login_nonce" value="([^"]+)"#', $f[0] ?? '', $w );
-		$s->get( '/wp-admin/admin-post.php', [ '-b', $j, '-d', "action=jpkcom_hide_login_{$action}&jpkcom_hide_login_nonce=" . ( $w[1] ?? '' ) . "&whitelist_ip={$ip}" ] );
-	};
-	$ip = $refuse(); // The form is only there while an address is blocked.
+	$ip = $refuse(); // The form is only there because $listed is blocked.
 	$click( 'unblock', $ip );
 	chk( 'the button "Unblock" lifts it', $in( $page( 'pw-admin', $ip, $cross ) ) );
 	$ip = $refuse();
 	$click( 'clear_blocks' );
-	chk( 'the button "Clear all" lifts it', $in( $page( 'pw-admin', $ip, $cross ) ) && $in( $page( 'pw-admin', $listed, $own ) ) );
+	chk( 'the button "Clear all" lifts it together with the blocks', $in( $page( 'pw-admin', $ip, $cross ) ) && $in( $page( 'pw-admin', $listed, $own ) ) );
 
 	section( 'Scripts gain little' );
 	$ip = Site::single_ip();

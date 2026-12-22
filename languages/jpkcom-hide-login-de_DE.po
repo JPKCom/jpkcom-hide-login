@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: German\n"
 "Last-Translator: Jean Pierre Kolb <jpk@jpkc.com>\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-21T14:01:29+00:00\n"
+"PO-Revision-Date: 2026-12-22T11:54:04+00:00\n"
 "POT-Creation-Date: 2026-12-15T12:00:00+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: JPKCom Hide Login 1.3.1\n"
@@ -369,7 +369,7 @@ msgid "Active - IPs are blocked for %2$d minutes after %1$d failed login attempt
 msgstr "Aktiv - IP-Adressen werden für %2$d Minuten nach %1$d fehlgeschlagenen Login-Versuchen gesperrt"
 
 #: includes/class-admin-settings.php:511
-#: includes/class-admin-settings.php:519
+#: includes/class-admin-settings.php:520
 msgid "Currently Blocked IPs"
 msgstr "Aktuell gesperrte IP-Adressen"
 
@@ -377,189 +377,193 @@ msgstr "Aktuell gesperrte IP-Adressen"
 msgid "No IPs are currently blocked."
 msgstr "Derzeit sind keine IP-Adressen gesperrt."
 
-#: includes/class-admin-settings.php:522
+#: includes/class-admin-settings.php:523
 msgid "IP Address"
 msgstr "IP-Adresse"
 
-#: includes/class-admin-settings.php:523
+#: includes/class-admin-settings.php:524
 msgid "Blocked At"
 msgstr "Gesperrt am"
 
-#: includes/class-admin-settings.php:524
+#: includes/class-admin-settings.php:525
 msgid "Expires At"
 msgstr "Läuft ab am"
 
-#: includes/class-admin-settings.php:525
+#: includes/class-admin-settings.php:526
 msgid "Time Remaining"
 msgstr "Verbleibende Zeit"
 
-#: includes/class-admin-settings.php:526
-#: includes/class-admin-settings.php:628
+#: includes/class-admin-settings.php:527
+#: includes/class-admin-settings.php:646
 msgid "Actions"
 msgstr "Aktionen"
 
-#: includes/class-admin-settings.php:536
+#: includes/class-admin-settings.php:537
 msgid "Unblock"
 msgstr "Sperre aufheben"
 
-#: includes/class-admin-settings.php:543
+#: includes/class-admin-settings.php:560
 msgid "Clear All Blocked IPs"
 msgstr "Alle gesperrten IP-Adressen löschen"
 
 #: includes/class-admin-settings.php:561
+msgid "This also lifts refusals that are not listed: of logins sent by other websites, and of application passwords."
+msgstr "Damit werden auch Ablehnungen aufgehoben, die nicht in der Liste stehen: bei Anmeldungen, die andere Websites senden, und bei Anwendungspasswörtern."
+
+#: includes/class-admin-settings.php:579
 msgid "IP Whitelist"
 msgstr "IP-Whitelist"
 
-#: includes/class-admin-settings.php:562
+#: includes/class-admin-settings.php:580
 msgid "Whitelisted IP addresses will never be blocked by brute force protection and can open wp-login.php directly. Supports CIDR notation (e.g., 192.168.1.0/24)."
 msgstr "IP-Adressen auf der Whitelist werden vom Brute-Force-Schutz nie gesperrt und können wp-login.php direkt öffnen. Unterstützt CIDR-Notation (z. B. 192.168.1.0/24)."
 
-#: includes/class-admin-settings.php:564
+#: includes/class-admin-settings.php:582
 msgid "Your Current IP"
 msgstr "Deine aktuelle IP-Adresse"
 
-#: includes/class-admin-settings.php:567
+#: includes/class-admin-settings.php:585
 msgid "Whitelisted"
 msgstr "Auf Whitelist"
 
-#: includes/class-admin-settings.php:579
+#: includes/class-admin-settings.php:597
 msgid "Add my current IP"
 msgstr "Meine aktuelle IP hinzufügen"
 
 #. translators: 1: Comma separated list of trusted proxy addresses or ranges, 2: Header name
-#: includes/class-admin-settings.php:589
+#: includes/class-admin-settings.php:607
 #, php-format
 msgid "Trusted proxies: %1$s, header: %2$s"
 msgstr "Vertrauenswürdige Proxys: %1$s, Header: %2$s"
 
-#: includes/class-admin-settings.php:596
+#: includes/class-admin-settings.php:614
 msgid "Add IP to Whitelist"
 msgstr "IP-Adresse zur Whitelist hinzufügen"
 
-#: includes/class-admin-settings.php:601
+#: includes/class-admin-settings.php:619
 msgid "IP Address or CIDR Range"
 msgstr "IP-Adresse oder CIDR-Bereich"
 
-#: includes/class-admin-settings.php:604
+#: includes/class-admin-settings.php:622
 msgid "A single IP address or a CIDR range, for example 192.168.1.1 or 192.168.1.0/24."
 msgstr "Eine einzelne IP-Adresse oder ein CIDR-Bereich, zum Beispiel 192.168.1.1 oder 192.168.1.0/24."
 
-#: includes/class-admin-settings.php:608
+#: includes/class-admin-settings.php:626
 msgid "Note (optional)"
 msgstr "Notiz (optional)"
 
-#: includes/class-admin-settings.php:612
+#: includes/class-admin-settings.php:630
 msgid "Add to Whitelist"
 msgstr "Zur Whitelist hinzufügen"
 
-#: includes/class-admin-settings.php:615
-#: includes/class-admin-settings.php:623
+#: includes/class-admin-settings.php:633
+#: includes/class-admin-settings.php:641
 msgid "Current Whitelist"
 msgstr "Aktuelle Whitelist"
 
-#: includes/class-admin-settings.php:618
+#: includes/class-admin-settings.php:636
 msgid "No IPs are currently whitelisted."
 msgstr "Derzeit sind keine IP-Adressen auf der Whitelist."
 
-#: includes/class-admin-settings.php:626
+#: includes/class-admin-settings.php:644
 msgid "IP Address / Range"
 msgstr "IP-Adresse / Bereich"
 
-#: includes/class-admin-settings.php:627
+#: includes/class-admin-settings.php:645
 msgid "Note"
 msgstr "Notiz"
 
-#: includes/class-admin-settings.php:636
+#: includes/class-admin-settings.php:654
 msgid "Remove"
 msgstr "Entfernen"
 
-#: includes/class-admin-settings.php:658
+#: includes/class-admin-settings.php:676
 msgid "Former whitelists of individual sites"
 msgstr "Frühere Whitelists einzelner Websites"
 
-#: includes/class-admin-settings.php:659
+#: includes/class-admin-settings.php:677
 msgid "These entries no longer apply, because the whitelist is now network-wide. Add those you still need."
 msgstr "Diese Einträge gelten nicht mehr, weil die Whitelist jetzt netzwerkweit ist. Füge hinzu, was du noch brauchst."
 
-#: includes/class-admin-settings.php:723
+#: includes/class-admin-settings.php:741
 msgid "Unauthorized access."
 msgstr "Unbefugter Zugriff."
 
-#: includes/class-admin-settings.php:770
+#: includes/class-admin-settings.php:788
 msgid "All blocked IPs have been cleared successfully."
 msgstr "Alle gesperrten IP-Adressen wurden erfolgreich gelöscht."
 
-#: includes/class-admin-settings.php:783
+#: includes/class-admin-settings.php:801
 msgid "The IP address is no longer blocked."
 msgstr "Die IP-Adresse ist nicht mehr gesperrt."
 
-#: includes/class-admin-settings.php:797
+#: includes/class-admin-settings.php:815
 msgid "Please enter an IP address."
 msgstr "Bitte gib eine IP-Adresse ein."
 
-#: includes/class-admin-settings.php:801
+#: includes/class-admin-settings.php:819
 msgid "This range covers every address and would switch the protection off."
 msgstr "Dieser Bereich umfasst jede Adresse und würde den Schutz abschalten."
 
-#: includes/class-admin-settings.php:805
+#: includes/class-admin-settings.php:823
 msgid "Invalid IP address or CIDR range."
 msgstr "Ungültige IP-Adresse oder CIDR-Bereich."
 
-#: includes/class-admin-settings.php:808
+#: includes/class-admin-settings.php:826
 msgid "IP address added to whitelist successfully."
 msgstr "IP-Adresse erfolgreich zur Whitelist hinzugefügt."
 
-#: includes/class-admin-settings.php:819
+#: includes/class-admin-settings.php:837
 msgid "IP address removed from whitelist successfully."
 msgstr "IP-Adresse erfolgreich von der Whitelist entfernt."
 
-#: includes/class-admin-settings.php:858
+#: includes/class-admin-settings.php:876
 msgid "A value is outside the allowed range and was not saved."
 msgstr "Ein Wert liegt außerhalb des erlaubten Bereichs und wurde nicht gespeichert."
 
-#: includes/class-admin-settings.php:861
+#: includes/class-admin-settings.php:879
 msgid "Settings saved."
 msgstr "Einstellungen gespeichert."
 
-#: includes/class-admin-settings.php:879
+#: includes/class-admin-settings.php:897
 msgid "Network slug removed. Sites will use their own settings."
 msgstr "Netzwerk-Slug entfernt. Websites verwenden ihre eigenen Einstellungen."
 
-#: includes/class-admin-settings.php:892
+#: includes/class-admin-settings.php:910
 msgid "Network slug updated."
 msgstr "Netzwerk-Slug aktualisiert."
 
 #. translators: %s: Site name
-#: includes/class-admin-settings.php:911
+#: includes/class-admin-settings.php:929
 #, php-format
 msgid "[%s] Your login URL"
 msgstr "[%s] Deine Login-URL"
 
-#: includes/class-admin-settings.php:914
+#: includes/class-admin-settings.php:932
 msgid "You can log in here:"
 msgstr "Hier kannst du dich anmelden:"
 
-#: includes/class-admin-settings.php:918
+#: includes/class-admin-settings.php:936
 msgid "The login URL has been sent to your e-mail address."
 msgstr "Die Login-URL wurde an deine E-Mail-Adresse gesendet."
 
-#: includes/class-admin-settings.php:921
+#: includes/class-admin-settings.php:939
 msgid "The e-mail could not be sent."
 msgstr "Die E-Mail konnte nicht gesendet werden."
 
 #. translators: %d: Number of blocked IPs
-#: includes/class-admin-settings.php:971
+#: includes/class-admin-settings.php:989
 #, php-format
 msgid "%d IP is currently blocked due to multiple failed login attempts."
 msgid_plural "%d IPs are currently blocked due to multiple failed login attempts."
 msgstr[0] "%d IP-Adresse ist derzeit aufgrund mehrerer fehlgeschlagener Login-Versuche gesperrt."
 msgstr[1] "%d IP-Adressen sind derzeit aufgrund mehrerer fehlgeschlagener Login-Versuche gesperrt."
 
-#: includes/class-admin-settings.php:998
+#: includes/class-admin-settings.php:1016
 msgid "JPKCom Hide Login activated! Your new login URL:"
 msgstr "JPKCom Hide Login aktiviert! Deine neue Login-URL:"
 
-#: includes/class-admin-settings.php:1001
+#: includes/class-admin-settings.php:1019
 msgid "(network-wide setting active)"
 msgstr "(netzwerkweite Einstellung aktiv)"
 
@@ -660,41 +664,41 @@ msgid "Open the settings of JPKCom Hide Login"
 msgstr "Einstellungen von JPKCom Hide Login öffnen"
 
 #. translators: %d: Number of login attempts remaining
-#: includes/class-login-protection.php:263
+#: includes/class-login-protection.php:440
 #, php-format
 msgid "%d login attempt remaining."
 msgid_plural "%d login attempts remaining."
 msgstr[0] "%d Login-Versuch verbleibend."
 msgstr[1] "%d Login-Versuche verbleibend."
 
-#: includes/class-login-protection.php:602
+#: includes/class-login-protection.php:802
 msgid "Too many password reset requests. Please try again later."
 msgstr "Zu viele Anfragen zum Zurücksetzen des Passworts. Bitte versuche es später erneut."
 
 #. translators: 1: Number of failed logins, 2: User name
-#: includes/class-login-protection.php:691
+#: includes/class-login-protection.php:895
 #, php-format
 msgid "%1$d failed logins for the account \"%2$s\" within a short time. Addresses that fail on this account are now blocked earlier."
 msgstr "%1$d fehlgeschlagene Anmeldungen für das Konto „%2$s“ in kurzer Zeit. Adressen, die an diesem Konto scheitern, werden jetzt früher gesperrt."
 
 #. translators: 1: IP address, 2: Number of blocks
-#: includes/class-login-protection.php:788
+#: includes/class-login-protection.php:993
 #, php-format
 msgid "The address %1$s has been blocked %2$d times within a day."
 msgstr "Die Adresse %1$s wurde innerhalb eines Tages %2$d-mal gesperrt."
 
 #. translators: %s: Site name
-#: includes/class-login-protection.php:816
+#: includes/class-login-protection.php:1021
 #, php-format
 msgid "[%s] Login protection"
 msgstr "[%s] Login-Schutz"
 
-#: includes/class-login-protection.php:819
+#: includes/class-login-protection.php:1024
 msgid "You receive at most one such message per hour. You can switch them off in the settings of JPKCom Hide Login."
 msgstr "Du erhältst höchstens eine solche Nachricht pro Stunde. Abschalten kannst du sie in den Einstellungen von JPKCom Hide Login."
 
 #. translators: %d: Number of minutes until unblock
-#: includes/class-login-protection.php:835
+#: includes/class-login-protection.php:1040
 #, php-format
 msgid "Too many failed login attempts. Please try again in %d minute."
 msgid_plural "Too many failed login attempts. Please try again in %d minutes."

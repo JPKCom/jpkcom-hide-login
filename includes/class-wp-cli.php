@@ -558,7 +558,9 @@ class JPKCom_Hide_Login_WP_CLI {
 			return;
 		}
 
-		\WP_CLI::success( 0 === $count ? 'No IPs are currently blocked. Nothing to clear.' : 'All blocked IPs have been cleared.' );
+		// Logins sent by other websites and application passwords are refused
+		// without an entry in the list, so an empty one does not mean "nothing".
+		\WP_CLI::success( 0 === $count ? 'No IPs were blocked. Refusals that are not listed (logins sent by other websites, application passwords) are lifted as well.' : 'All blocked IPs have been cleared.' );
 	}
 
 	/**
