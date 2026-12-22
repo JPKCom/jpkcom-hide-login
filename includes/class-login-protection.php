@@ -148,15 +148,27 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * is enforced by check_login_attempts(), after core's checks; moving it here
 	 * would widen the window in which parallel guesses slip through.
 	 *
-	 * Also limits XML-RPC to application passwords if the owner wants that.
+	 * Also limits XML-RPC to application passwords if the owner wants that, and
+	 * refuses it altogether to other websites, see is_foreign_xmlrpc().
 	 *
 	 * @since 1.3.0
+	 * @since 1.5.1 Refuses XML-RPC requests of other websites.
 	 *
-	 * @param mixed $user User object, error or null; passed through.
+	 * @param mixed $user User object, error or null.
 	 *
-	 * @return mixed
+	 * @return mixed The unchanged value, or a WP_Error for another website.
 	 */
 	public function skip_password_check( mixed $user = null ): mixed {
+		if ( $this->is_foreign_xmlrpc() ) {
+			// This request is not counted, so nobody may check the password: not
+			// core, and no directory service or other plugin either. Otherwise the
+			// headers would be a way to guess without limit.
+			remove_all_filters( 'authenticate' );
+
+			// Not translated, as core answers XML-RPC clients with a text of its own.
+			return new \WP_Error( 'jpkcom_hide_login_foreign_request', 'Logins through XML-RPC are not accepted from other websites.' );
+		}
+
 		$ip      = $this->ip_manager->get_current_ip();
 		$blocked = ! $this->is_exempt( $ip ) && $this->ip_manager->is_ip_blocked( $ip );
 		$xmlrpc  = defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST && 1 === JPKCom_Hide_Login_Settings::get( 'xmlrpc_app_passwords_only' );
@@ -171,6 +183,60 @@ class JPKCom_Hide_Login_Login_Protection {
 		}
 
 		return $user;
+	}
+
+	/**
+	 * Whether another website makes the browser of a visitor send this XML-RPC
+	 * request.
+	 *
+	 * Any page can do that without the visitor noticing. Five such requests with a
+	 * wrong password used to close the login page for the address of the visitor.
+	 * Not counting them is only safe because the password is not checked either:
+	 * scripts can send the same headers.
+	 *
+	 * Browsers say where a request comes from in Sec-Fetch-Site, but only to
+	 * addresses with HTTPS. For the others, and for old browsers, there is Origin,
+	 * which they send with every POST. Neither can be changed by the page.
+	 *
+	 * Apps and servers send neither header and are treated as ever. So are apps and
+	 * browser extensions that name themselves in Origin ("capacitor://localhost"),
+	 * which no website can do.
+	 *
+	 * @since 1.5.1
+	 *
+	 * @return bool
+	 */
+	private function is_foreign_xmlrpc(): bool {
+		if ( ! defined( 'XMLRPC_REQUEST' ) || ! XMLRPC_REQUEST ) {
+			return false;
+		}
+
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared.
+		$site   = strtolower( trim( (string) wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ) );
+		$origin = strtolower( trim( (string) wp_unslash( $_SERVER['HTTP_ORIGIN'] ?? '' ) ) );
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		$foreign = match ( true ) {
+			1 === preg_match( '#^(?!https?://)[a-z][a-z0-9+.-]*://#', $origin ) => false,
+			in_array( $site, [ 'cross-site', 'same-site' ], true )              => true,
+			in_array( $site, [ 'same-origin', 'none' ], true ), '' === $origin  => false,
+			// Also "null", which a page can bring about.
+			default => ! in_array( wp_parse_url( $origin, PHP_URL_HOST ), [ wp_parse_url( strtolower( home_url() ), PHP_URL_HOST ), wp_parse_url( strtolower( site_url() ), PHP_URL_HOST ) ], true ),
+		};
+
+		/**
+		 * Filters whether an XML-RPC request is refused because another website sent it.
+		 *
+		 * Return false for a browser app of your own on another domain. Its failed
+		 * logins are then counted, and any website that this applies to can close the
+		 * login page for a visitor.
+		 *
+		 * @since 1.5.1
+		 *
+		 * @param bool   $foreign Whether the request comes from another website.
+		 * @param string $origin  Origin header in lower case, may be empty.
+		 */
+		return (bool) apply_filters( 'jpkcom_hide_login_foreign_xmlrpc', $foreign, $origin );
 	}
 
 	/**
@@ -205,6 +271,7 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * Handle failed login attempt.
 	 *
 	 * @since 1.2.7 Tolerates foreign argument shapes.
+	 * @since 1.5.1 Does not count XML-RPC requests of other websites.
 	 *
 	 * @param mixed $username Username used in login attempt.
 	 * @param mixed $error    WP_Error object with error details, if provided.
@@ -212,6 +279,11 @@ class JPKCom_Hide_Login_Login_Protection {
 	 * @return void
 	 */
 	public function handle_failed_login( mixed $username = '', mixed $error = null ): void {
+		// Refused without looking at the password, so this was no guess.
+		if ( $this->is_foreign_xmlrpc() ) {
+			return;
+		}
+
 		$username = is_string( $username ) ? $username : '';
 		$ip       = $this->ip_manager->get_current_ip();
 

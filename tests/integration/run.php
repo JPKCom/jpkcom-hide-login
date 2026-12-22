@@ -335,6 +335,57 @@ function test_single(): void {
 	}
 	$levels = $s->eval( "foreach ( get_transient( 'jpkcom_hide_login_block_index' ) ?: [] as \$b ) { echo \$b['ip'], '=', \$b['level'], ';'; }" );
 	chk( 'a burst of parallel guesses is one block of ten minutes', [] === array_filter( $burst, fn( $ip ) => ! str_contains( $levels, "{$ip}=1;" ) ), $levels );
+
+	section( 'XML-RPC requests of other websites' );
+	$s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
+	// Stand-ins for a directory service and for a plugin that ignores the errors of others.
+	$s->mu( 'directory.php', "foreach ( [ 10, 50 ] as \$at ) { add_filter( 'authenticate', function ( \$u, \$n, \$p ) { if ( 'directory' === \$p ) { file_put_contents( WP_CONTENT_DIR . '/asked.log', 'x', FILE_APPEND ); return get_user_by( 'login', 'admin' ); } return \$u; }, \$at, 3 ); }\nadd_filter( 'wp_is_application_passwords_available', '__return_true' );" );
+	$app     = $s->wp( 'user', 'application-password', 'create', 'admin', 'xmlrpc', '--porcelain' );
+	$foreign = [
+		'cross-site'                  => [ '-H', 'Sec-Fetch-Site: cross-site', '-H', 'Origin: https://evil.example' ],
+		'same-site'                   => [ '-H', 'Sec-Fetch-Site: same-site', '-H', 'Origin: http://evil.lab.test:18099' ],
+		'no HTTPS, so only an Origin' => [ '-H', 'Origin: http://evil.example' ],
+		'Origin: null'                => [ '-H', 'Origin: null' ],
+	];
+	foreach ( $foreign as $name => $headers ) {
+		$ip      = Site::single_ip();
+		$headers = [ '-H', 'Content-Type: text/plain;charset=UTF-8', ...$headers ];
+		for ( $i = 0; $i < 6; $i++ ) {
+			$r = $s->get( '/xmlrpc.php', [ ...$headers, '-d', $x( 'wrong' ) ], $ip );
+		}
+		$right = $s->get( '/xmlrpc.php', [ ...$headers, '-d', $x( 'pw-admin' ) ], $ip );
+		chk( "{$name}: the answer does not tell a right password from a wrong one", str_contains( $r['body'], '<int>403</int>' ) && $r['body'] === $right['body'], brief( $right ) );
+		chk( "{$name}: nor a right application password", $r['body'] === $s->get( '/xmlrpc.php', [ ...$headers, '-d', $x( $app ) ], $ip )['body'] );
+		chk( "{$name}: no other plugin is asked", $r['body'] === $s->get( '/xmlrpc.php', [ ...$headers, '-d', $x( 'directory' ) ], $ip )['body'] && '' === $s->exec( 'cat wp-content/asked.log 2>/dev/null' ) );
+		chk( "{$name}: the login page stays open for the visitor", 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
+	}
+	$ip = Site::single_ip();
+	foreach ( [
+		'without the headers'            => [],
+		'from a page of the own site'    => [ '-H', 'Sec-Fetch-Site: same-origin', '-H', "Origin: {$s->host}" ],
+		'the same without HTTPS'         => [ '-H', "Origin: {$s->host}" ],
+		'an app that names itself'       => [ '-H', 'Sec-Fetch-Site: cross-site', '-H', 'Origin: capacitor://localhost' ],
+	] as $name => $headers ) {
+		foreach ( [ 'password' => 'pw-admin', 'application password' => $app, 'directory service' => 'directory' ] as $kind => $pw ) {
+			$r = $s->get( '/xmlrpc.php', [ ...$headers, '-d', $x( $pw ) ], $ip );
+			chk( "{$name}: {$kind} works", str_contains( $r['body'], 'isAdmin' ), brief( $r ) );
+		}
+	}
+	$call  = static fn( $pw ) => "<value><struct><member><name>methodName</name><value>wp.getUsersBlogs</value></member><member><name>params</name><value><array><data><value>admin</value><value>{$pw}</value></data></array></value></member></struct></value>";
+	$multi = '<?xml version="1.0"?><methodCall><methodName>system.multicall</methodName><params><param><value><array><data>' . $call( 'w1' ) . $call( 'w2' ) . $call( 'pw-admin' ) . '</data></array></value></param></params></methodCall>';
+	$ip    = Site::single_ip();
+	for ( $i = 0; $i < 6; $i++ ) {
+		$r = $s->get( '/xmlrpc.php', [ ...$foreign['cross-site'], '-d', $multi ], $ip );
+	}
+	chk( 'system.multicall of another website: refused', ! str_contains( $r['body'], 'isAdmin' ) && 3 === substr_count( $r['body'], '<int>403</int>' ), brief( $r ) );
+	chk( 'and not counted', 302 === $s->login( $L, 'admin', 'pw-admin', $ip )['status'] );
+	for ( $i = 0; $i < 5; $i++ ) {
+		$r = $s->get( '/xmlrpc.php', [ '-d', $multi ], $ip );
+	}
+	chk( 'system.multicall without the headers is counted', ! str_contains( $r['body'], 'isAdmin' ) && str_contains( errors( $s->login( $L, 'admin', 'pw-admin', $ip ) ), 'Too many failed login attempts' ) );
+	$s->exec( 'rm -f wp-content/mu-plugins/directory.php wp-content/asked.log' );
+	$s->wp( 'jpkcom-hide-login', 'blocked', 'clear' );
+
 	$s->wp( 'option', 'update', 'jpkcom_hide_login_xmlrpc_app_passwords_only', '1' );
 	chk( 'XML-RPC can be limited to application passwords', ! str_contains( $s->get( '/xmlrpc.php', [ '-d', $x( 'pw-admin' ) ], Site::ip() )['body'], 'isAdmin' ) );
 

@@ -55,6 +55,7 @@ function add_filter( $tag, $cb, $prio = 10, $args = 1 ) { $GLOBALS['__filters'][
 function add_action( $tag, $cb, $prio = 10, $args = 1 ) {}
 function remove_action( $tag, $cb, $prio = 10 ) {}
 function remove_filter( $tag, $cb, $prio = 10 ) { $GLOBALS['__removed'][] = $cb; return true; }
+function remove_all_filters( $tag, $prio = false ) { $GLOBALS['__removed_all'][] = $tag; return true; }
 function do_action( $tag, ...$args ) { $GLOBALS['__actions'][] = [ $tag, ...$args ]; }
 function did_action( $tag ) { return 1; }
 function doing_filter( $tag ) { return in_array( $tag, $GLOBALS['__doing'] ?? [], true ); }
@@ -143,6 +144,7 @@ function reset_state( array $server = [], array $options = [] ): void {
 	$GLOBALS['__options']    = $options;
 	$GLOBALS['__transients'] = $GLOBALS['__filters'] = $GLOBALS['__caps'] = $GLOBALS['__actions'] = $GLOBALS['__removed'] = $GLOBALS['__mails'] = [];
 	$GLOBALS['__logged_in']  = false;
+	$GLOBALS['__removed_all'] = [];
 	$GLOBALS['__users']      = [];
 	$GLOBALS['__installing'] = false;
 	$GLOBALS['__doing']      = $GLOBALS['__cron'] = [];
