@@ -59,6 +59,7 @@ foreach ( [
 	'a page on another domain'                              => [ 'Sec-Fetch-Site' => 'cross-site', 'Origin' => 'https://evil.example' ],
 	'without Origin'                                        => [ 'Sec-Fetch-Site' => 'cross-site' ],
 	'a neighbour on a subdomain'                            => [ 'Sec-Fetch-Site' => 'same-site', 'Origin' => 'https://evil.example.test' ],
+	'the same without Origin'                               => [ 'Sec-Fetch-Site' => 'same-site' ],
 	'spelled differently'                                   => [ 'Sec-Fetch-Site' => ' Cross-Site ' ],
 	'the browser has the last word, not Origin'             => [ 'Sec-Fetch-Site' => 'cross-site', 'Origin' => 'https://example.test' ],
 	'no HTTPS or an old browser: Origin alone'              => [ 'Origin' => 'http://evil.example' ],

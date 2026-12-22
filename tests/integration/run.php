@@ -330,8 +330,13 @@ function test_single(): void {
 	file_put_contents( $body, $x( 'wrong' ) );
 	$burst = [];
 	for ( $n = 0; $n < 4; $n++ ) {
-		$burst[] = $ip = Site::ip();
+		// An address that stands for many visitors never escalates, so it would hide the defect.
+		$burst[] = $ip = Site::single_ip();
 		sh( [ 'bash', '-c', "seq 30 | xargs -P 30 -I{} curl -s -o /dev/null --resolve {$s->name}.lab.test:18099:127.0.0.1 -H 'X-Forwarded-For: {$ip}' -d @{$body} '{$s->host}/xmlrpc.php?{}'" ] );
+		// Parallel failures can overwrite each other's count on a busy machine. These cannot, and once refused they do not count.
+		for ( $i = 0; $i < 5; $i++ ) {
+			$s->get( '/xmlrpc.php', [ '-d', $x( 'wrong' ) ], $ip );
+		}
 	}
 	$levels = $s->eval( "foreach ( get_transient( 'jpkcom_hide_login_block_index' ) ?: [] as \$b ) { echo \$b['ip'], '=', \$b['level'], ';'; }" );
 	chk( 'a burst of parallel guesses is one block of ten minutes', [] === array_filter( $burst, fn( $ip ) => ! str_contains( $levels, "{$ip}=1;" ) ), $levels );
