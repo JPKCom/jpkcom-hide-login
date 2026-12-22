@@ -56,7 +56,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 ### What this plugin does not do
 
 - **No second factor.** Use a dedicated plugin such as [Two Factor](https://wordpress.org/plugins/two-factor/)
-- **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. If you do not need it, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
+- **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. Logins that another website makes the browser of a visitor send are refused. If you do not need XML-RPC, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
 - **The slug can still become known**, for example through a login link in your theme, a menu or a widget, or if only logged-in users may comment (WordPress then links to the login page below every post). `wp jpkcom-hide-login check` looks for such places
 - **Other plugins may pass it on.** Plugins that let apps log in (OAuth, MCP, ActivityPub) redirect visitors to the login page or name its address in public data, because their users have to get there. So do plugins that ask for a login on every page, and the cart and checkout blocks of WooCommerce print the address into the page. See [Another plugin tells visitors the login URL](#another-plugin-tells-visitors-the-login-url)
 - **The plugin is not invisible.** Its files are publicly accessible like those of any plugin
@@ -121,6 +121,7 @@ Your login URL is then `https://yourdomain.com/your-slug/`. The form `https://yo
 - If one account has 20 failed logins (4 × the maximum) within one attempt window, from whatever addresses, every address that fails twice on it is blocked. Addresses that stand for many visitors are excepted. The account itself is never locked
 - Wrong application passwords at the REST API have a counter of their own. When the maximum is reached, the address cannot use application passwords there for the block duration; the login page stays open, and the address does not appear in the list of blocks. Only *different* passwords for an existing account count, and the first one per account is free, so a directory password that the browser sends with every request, or a client with a revoked password, does no harm
 - An address blocked at the login page cannot use application passwords at the REST API either, unless it seems to stand for many visitors. Public content stays available. A forwarding header can make an address seem so, which avoids both limits at the REST API, but never the block at the login page; application passwords are too long to be guessed in any case
+- Logins through XML-RPC that another website sends from the browser of a visitor are refused without checking the password, and they are not counted. Otherwise any website could have the address of its visitors blocked at your login page. The browser gives such requests away with the headers `Sec-Fetch-Site` and `Origin`; without HTTPS there is only the latter. Apps, scripts and services such as Jetpack do not send them and work as before. If you run a browser app of your own on another domain that logs in through XML-RPC, let it in with the filter `jpkcom_hide_login_foreign_xmlrpc`
 - Blocked addresses are listed with their remaining time and can be unblocked one by one or all at once
 
 #### IP whitelist
@@ -238,6 +239,7 @@ define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-entrance' );
 | `jpkcom_hide_login_trusted_proxies` | filter | List of trusted proxies |
 | `jpkcom_hide_login_client_ip_header` | filter | Header with the visitor address |
 | `jpkcom_hide_login_trust_localhost` | filter | Whether requests from the server itself are exempt |
+| `jpkcom_hide_login_foreign_xmlrpc` | filter | Whether an XML-RPC login is refused because another website sent it: `$foreign, $origin`. Return `false` only for the `$origin` of an app of your own |
 | `jpkcom_hide_login_block_auth_redirect` | filter | Return `false` to let `auth_redirect()` lead visitors to the login page. Default `true`, except for a home page that asks for a login |
 | `jpkcom_hide_login_ability_capability` | filter | Capability needed to run the ability: `$capability, $ability` |
 | `jpkcom_hide_login_ability_meta` | filter | Where the ability is offered: `$meta, $ability`. `$meta['mcp']['public'] = false` withdraws it from MCP clients, `$meta['show_in_rest'] = false` from REST |
@@ -474,6 +476,13 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 ---
 
 ## Changelog
+
+### 1.5.1 (unreleased)
+
+There is nothing to do when updating. Only a browser app on another domain that logs in through XML-RPC has to be let in, see below.
+
+* **Fixed:** any website could lock its visitors out of your login page. It only had to make their browser send five XML-RPC requests with a wrong password; the login page then was closed for their address, at first for 10 minutes. The setting "XML-RPC only with application passwords" did not help. XML-RPC logins sent by another website are now refused without checking the password, and they are not counted. Apps, scripts and services such as Jetpack work as before, and their failed logins are still counted
+* **Added:** the filter `jpkcom_hide_login_foreign_xmlrpc`, for a browser app of your own on another domain
 
 ### 1.5.0
 
