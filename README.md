@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.5.0  
+**Version:** 1.5.1  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.5.0  
+**Stable tag:** 1.5.1  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -478,7 +478,7 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 
 ## Changelog
 
-### 1.5.1 (unreleased)
+### 1.5.1
 
 There is nothing to do when updating. Only a browser app on another domain or subdomain that logs in through XML-RPC has to be let in, see below.
 
