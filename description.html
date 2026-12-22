@@ -72,7 +72,9 @@ href="https://wordpress.org/plugins/two-factor/">Two Factor</a></li>
 <li><strong>XML-RPC is not hidden.</strong> <code>xmlrpc.php</code>
 accepts passwords without the login page. Failures there are counted and
 blocked as well, and you can limit it to application passwords in the
-settings. If you do not need it, switch it off, for example with <a
+settings. Logins that another website makes the browser of a visitor
+send are refused. If you do not need XML-RPC, switch it off, for example
+with <a
 href="https://github.com/JPKCom/jpkcom-disable-xmlrpc">jpkcom-disable-xmlrpc</a></li>
 <li><strong>The slug can still become known</strong>, for example
 through a login link in your theme, a menu or a widget, or if only

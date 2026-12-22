@@ -152,7 +152,9 @@ class="sourceCode ini"><code class="sourceCode ini"><span id="cb8-1"><a href="#c
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="dt">failregex </span><span class="ot">=</span><span class="st"> \[JPKCom Hide Login\] blocked ip=&lt;ADDR&gt; duration=</span></span></code></pre></div>
 <p>Set <code>maxretry = 1</code> in the jail. The plugin writes one line
 per block, not per failed login, so with the usual default of 5 fail2ban
-would practically never ban anyone.</p>
+would practically never ban anyone. When only logins sent by other
+websites are refused, there is no line, because fail2ban would lock out
+a visitor who has done nothing.</p>
 <h3 id="does-the-plugin-store-personal-data">Does the plugin store
 personal data?</h3>
 <p>Failed logins are counted with salted hashes of address and user
@@ -257,7 +259,11 @@ the login page by <code>wp-login.php</code> in the address, or by
 <code>is_login()</code>, does not recognise your slug and may answer in
 its place. <code>wp jpkcom-hide-login check</code>, the dashboard and
 Site Health warn if the server does not get the login page at your slug.
-If you are locked out, remove the line again.</p>
+Repeat the test when you later activate a plugin for maintenance,
+redirects or members-only access: after a successful test the dashboard
+does not check again because of a new plugin, whereas <code>check</code>
+and Site Health test every time you run them. If you are locked out,
+remove the line again.</p>
 <h4 id="something-else-does-not-work">Something else does not work</h4>
 <p>Set <code>define( 'WP_DEBUG_LOG', true );</code> and
 <code>define( 'WP_DEBUG', true );</code> in <code>wp-config.php</code>

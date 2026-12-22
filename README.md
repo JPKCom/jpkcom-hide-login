@@ -3,7 +3,7 @@
 **Plugin Name:** JPKCom Hide Login  
 **Plugin URI:** https://github.com/JPKCom/jpkcom-hide-login  
 **Description:** Rename wp-login.php to a custom slug, with brute force protection and IP whitelist management.  
-**Version:** 1.5.0  
+**Version:** 1.5.1  
 **Author:** Jean Pierre Kolb <jpk@jpkc.com>  
 **Author URI:** https://www.jpkc.com/  
 **Contributors:** JPKCom  
@@ -12,7 +12,7 @@
 **Tested up to:** 7.2  
 **Requires PHP:** 8.3  
 **Network:** true  
-**Stable tag:** 1.5.0  
+**Stable tag:** 1.5.1  
 **License:** GPL-2.0-or-later  
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html  
 **Text Domain:** jpkcom-hide-login  
@@ -56,7 +56,7 @@ Hiding the login page is not a substitute for strong passwords or a second facto
 ### What this plugin does not do
 
 - **No second factor.** Use a dedicated plugin such as [Two Factor](https://wordpress.org/plugins/two-factor/)
-- **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. If you do not need it, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
+- **XML-RPC is not hidden.** `xmlrpc.php` accepts passwords without the login page. Failures there are counted and blocked as well, and you can limit it to application passwords in the settings. Logins that another website makes the browser of a visitor send are refused. If you do not need XML-RPC, switch it off, for example with [jpkcom-disable-xmlrpc](https://github.com/JPKCom/jpkcom-disable-xmlrpc)
 - **The slug can still become known**, for example through a login link in your theme, a menu or a widget, or if only logged-in users may comment (WordPress then links to the login page below every post). `wp jpkcom-hide-login check` looks for such places
 - **Other plugins may pass it on.** Plugins that let apps log in (OAuth, MCP, ActivityPub) redirect visitors to the login page or name its address in public data, because their users have to get there. So do plugins that ask for a login on every page, and the cart and checkout blocks of WooCommerce print the address into the page. See [Another plugin tells visitors the login URL](#another-plugin-tells-visitors-the-login-url)
 - **The plugin is not invisible.** Its files are publicly accessible like those of any plugin
@@ -115,12 +115,14 @@ Your login URL is then `https://yourdomain.com/your-slug/`. The form `https://yo
 | Delete all data on uninstall | off | |
 
 - The attempt window starts with the first failed login and is not extended. A successful login clears the failures of that account only
-- Within 15 minutes an address can request at most 5 password reset mails, and an account gets at most 20
+- Within 15 minutes an address can request at most 5 password reset mails, and an account gets at most 20. Requests that another website sends from the browser of a visitor do not use up the 5 of the visitor; they have 5 of their own
 - Addresses that are not public, and those of Cloudflare servers, usually belong to a proxy that stands for many visitors and is not declared. For them the attempt window is 60 seconds as long as you have not changed it, and repeated blocks do not get longer
 - IPv6 addresses are counted and blocked per /64 range, because every subscriber has at least that many
 - If one account has 20 failed logins (4 × the maximum) within one attempt window, from whatever addresses, every address that fails twice on it is blocked. Addresses that stand for many visitors are excepted. The account itself is never locked
 - Wrong application passwords at the REST API have a counter of their own. When the maximum is reached, the address cannot use application passwords there for the block duration; the login page stays open, and the address does not appear in the list of blocks. Only *different* passwords for an existing account count, and the first one per account is free, so a directory password that the browser sends with every request, or a client with a revoked password, does no harm
 - An address blocked at the login page cannot use application passwords at the REST API either, unless it seems to stand for many visitors. Public content stays available. A forwarding header can make an address seem so, which avoids both limits at the REST API, but never the block at the login page; application passwords are too long to be guessed in any case
+- Logins through XML-RPC that another website sends from the browser of a visitor are refused without checking the password, and they are not counted. Otherwise any website could have the address of its visitors blocked at your login page. The browser gives such requests away with the headers `Sec-Fetch-Site` and `Origin`; without HTTPS there is only the latter. Apps, scripts and services such as Jetpack do not send them and work as before. If you run a browser app of your own on another domain or subdomain that logs in through XML-RPC, let it in with the filter `jpkcom_hide_login_foreign_xmlrpc`
+- Failed logins that another website sends through your login page or another login form are counted separately, with the same maximum, window and block durations. The browser gives them away in the same way. When the maximum is reached, only logins sent by other websites are refused for this address, and the visitor can still log in at your site. A login form of your own on another domain or subdomain keeps working, since the password is checked until then. Such a refusal is not in the list of blocks; it ends by itself, and "Clear All Blocked IPs" on the settings page lifts it at once, also while the list is empty. For a single address there is `wp jpkcom-hide-login blocked remove <ip>`. Scripts can pretend to be such a website; that gives them the same number of attempts once more, not an unlimited one. A block of the address refuses both kinds
 - Blocked addresses are listed with their remaining time and can be unblocked one by one or all at once
 
 #### IP whitelist
@@ -232,12 +234,13 @@ define( 'JPKCOM_HIDE_LOGIN_DEFAULT_SLUG', 'my-entrance' );
 
 | Hook | Type | Purpose |
 |---|---|---|
-| `jpkcom_hide_login_failed_login` | action | A failed login was counted: `$ip, $username, $attempts, $limit` |
-| `jpkcom_hide_login_ip_blocked` | action | An address was blocked: `$ip, $duration, $level, $username` |
+| `jpkcom_hide_login_failed_login` | action | A failed login was counted: `$ip, $username, $attempts, $limit`. Not fired for logins sent by another website, so that nothing bans the visitor for them. WordPress itself fires `wp_login_failed` for these too |
+| `jpkcom_hide_login_ip_blocked` | action | An address was blocked: `$ip, $duration, $level, $username`. Not fired when only logins sent by other websites are refused |
 | `jpkcom_hide_login_account_under_attack` | action | An account is attacked from many addresses: `$username, $count` |
 | `jpkcom_hide_login_trusted_proxies` | filter | List of trusted proxies |
 | `jpkcom_hide_login_client_ip_header` | filter | Header with the visitor address |
 | `jpkcom_hide_login_trust_localhost` | filter | Whether requests from the server itself are exempt |
+| `jpkcom_hide_login_foreign_xmlrpc` | filter | Whether an XML-RPC login is refused because another website sent it: `$foreign, $origin`. Return `false` only for the `$origin` of an app of your own |
 | `jpkcom_hide_login_block_auth_redirect` | filter | Return `false` to let `auth_redirect()` lead visitors to the login page. Default `true`, except for a home page that asks for a login |
 | `jpkcom_hide_login_ability_capability` | filter | Capability needed to run the ability: `$capability, $ability` |
 | `jpkcom_hide_login_ability_meta` | filter | Where the ability is offered: `$meta, $ability`. `$meta['mcp']['public'] = false` withdraws it from MCP clients, `$meta['show_in_rest'] = false` from REST |
@@ -361,7 +364,7 @@ Yes. Set `JPKCOM_HIDE_LOGIN_LOG_BLOCKS`, and the PHP error log gets a line such 
 failregex = \[JPKCom Hide Login\] blocked ip=<ADDR> duration=
 ```
 
-Set `maxretry = 1` in the jail. The plugin writes one line per block, not per failed login, so with the usual default of 5 fail2ban would practically never ban anyone.
+Set `maxretry = 1` in the jail. The plugin writes one line per block, not per failed login, so with the usual default of 5 fail2ban would practically never ban anyone. When only logins sent by other websites are refused, there is no line, because fail2ban would lock out a visitor who has done nothing.
 
 ### Does the plugin store personal data?
 
@@ -418,7 +421,7 @@ The login page is served before most plugins have finished loading, so that no m
 define( 'JPKCOM_HIDE_LOGIN_SERVE_LATE', true );
 ```
 
-The login page is then served after all plugins have loaded, as `wp-login.php` is without this plugin. `wp-login.php` and `wp-admin` are blocked as before. Before you log out, open the login URL in a private window: a plugin for maintenance, redirects or members-only access that recognises the login page by `wp-login.php` in the address, or by `is_login()`, does not recognise your slug and may answer in its place. `wp jpkcom-hide-login check`, the dashboard and Site Health warn if the server does not get the login page at your slug. If you are locked out, remove the line again.
+The login page is then served after all plugins have loaded, as `wp-login.php` is without this plugin. `wp-login.php` and `wp-admin` are blocked as before. Before you log out, open the login URL in a private window: a plugin for maintenance, redirects or members-only access that recognises the login page by `wp-login.php` in the address, or by `is_login()`, does not recognise your slug and may answer in its place. `wp jpkcom-hide-login check`, the dashboard and Site Health warn if the server does not get the login page at your slug. Repeat the test when you later activate a plugin for maintenance, redirects or members-only access: after a successful test the dashboard does not check again because of a new plugin, whereas `check` and Site Health test every time you run them. If you are locked out, remove the line again.
 
 #### Something else does not work
 
@@ -474,6 +477,20 @@ gh attestation verify jpkcom-hide-login.zip --repo JPKCom/jpkcom-hide-login
 ---
 
 ## Changelog
+
+### 1.5.1
+
+There is nothing to do when updating. Only a browser app on another domain or subdomain that logs in through XML-RPC has to be let in, see below.
+
+* **Fixed:** any website could lock its visitors out of your login page. It only had to make their browser send five XML-RPC requests with a wrong password; the login page then was closed for their address, at first for 10 minutes. The setting "XML-RPC only with application passwords" did not help. XML-RPC logins sent by another website are now refused without checking the password, and they are not counted. Apps, scripts and services such as Jetpack work as before, and their failed logins are still counted
+* **Fixed:** the same was possible through the login page if the website knew its address, and through login forms on the front end such as that of WooCommerce. Failed logins sent by another website now have a counter of their own. When it is full, only such logins are refused, and visitors can still log in at your site. Login forms of your own on another domain or subdomain keep working
+* **Fixed:** another website could use up the password reset mails of its visitors, who then could not request one for 15 minutes. Its requests are now counted separately. The limit per account stays the same for all
+* **Changed:** the hooks `jpkcom_hide_login_failed_login` and `jpkcom_hide_login_ip_blocked`, the line for fail2ban and the notification about repeated blocks leave out logins sent by other websites. Otherwise a firewall would lock out the visitor instead
+* **Changed:** the button "Clear All Blocked IPs" is always there, not only while an address is listed, because it also lifts refusals that are not in the list: of logins sent by other websites, and of application passwords. `wp jpkcom-hide-login blocked clear` says so too
+* **Added:** the filter `jpkcom_hide_login_foreign_xmlrpc`, for a browser app of your own on another domain or subdomain
+* **Fixed:** every JPKCom plugin looked up the address of the update server on every page view. That normally takes milliseconds, but while the name service (DNS) of the server did not answer, each plugin delayed every page by up to ten seconds. The lookup now only happens when updates are actually requested (updater 1.5.2)
+* **Fixed:** after a failed request to the update server, "View details" and a clicked update of a JPKCom plugin were refused for up to an hour with a message about a failed security verification, and `wp plugin update <plugin>` answered "already updated". All three now ask the server again, and say that the update information is not available if that is the reason; `wp plugin update <plugin>` then ends with an error (exit code 1) instead of success. The checksum check of every package is unchanged
+* **Added:** "Check again" on the Updates screen now also asks for new versions of the JPKCom plugins. Until now a new release could take up to 30 hours to appear there
 
 ### 1.5.0
 

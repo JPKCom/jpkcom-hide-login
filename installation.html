@@ -118,7 +118,9 @@ web server does not pass the short form on to WordPress.</p>
 extended. A successful login clears the failures of that account
 only</li>
 <li>Within 15 minutes an address can request at most 5 password reset
-mails, and an account gets at most 20</li>
+mails, and an account gets at most 20. Requests that another website
+sends from the browser of a visitor do not use up the 5 of the visitor;
+they have 5 of their own</li>
 <li>Addresses that are not public, and those of Cloudflare servers,
 usually belong to a proxy that stands for many visitors and is not
 declared. For them the attempt window is 60 seconds as long as you have
@@ -143,6 +145,30 @@ visitors. Public content stays available. A forwarding header can make
 an address seem so, which avoids both limits at the REST API, but never
 the block at the login page; application passwords are too long to be
 guessed in any case</li>
+<li>Logins through XML-RPC that another website sends from the browser
+of a visitor are refused without checking the password, and they are not
+counted. Otherwise any website could have the address of its visitors
+blocked at your login page. The browser gives such requests away with
+the headers <code>Sec-Fetch-Site</code> and <code>Origin</code>; without
+HTTPS there is only the latter. Apps, scripts and services such as
+Jetpack do not send them and work as before. If you run a browser app of
+your own on another domain or subdomain that logs in through XML-RPC,
+let it in with the filter
+<code>jpkcom_hide_login_foreign_xmlrpc</code></li>
+<li>Failed logins that another website sends through your login page or
+another login form are counted separately, with the same maximum, window
+and block durations. The browser gives them away in the same way. When
+the maximum is reached, only logins sent by other websites are refused
+for this address, and the visitor can still log in at your site. A login
+form of your own on another domain or subdomain keeps working, since the
+password is checked until then. Such a refusal is not in the list of
+blocks; it ends by itself, and “Clear All Blocked IPs” on the settings
+page lifts it at once, also while the list is empty. For a single
+address there is
+<code>wp jpkcom-hide-login blocked remove &lt;ip&gt;</code>. Scripts can
+pretend to be such a website; that gives them the same number of
+attempts once more, not an unlimited one. A block of the address refuses
+both kinds</li>
 <li>Blocked addresses are listed with their remaining time and can be
 unblocked one by one or all at once</li>
 </ul>
@@ -285,13 +311,16 @@ class="sourceCode php"><code class="sourceCode php"><span id="cb2-1"><a href="#c
 <td><code>jpkcom_hide_login_failed_login</code></td>
 <td>action</td>
 <td>A failed login was counted:
-<code>$ip, $username, $attempts, $limit</code></td>
+<code>$ip, $username, $attempts, $limit</code>. Not fired for logins
+sent by another website, so that nothing bans the visitor for them.
+WordPress itself fires <code>wp_login_failed</code> for these too</td>
 </tr>
 <tr>
 <td><code>jpkcom_hide_login_ip_blocked</code></td>
 <td>action</td>
 <td>An address was blocked:
-<code>$ip, $duration, $level, $username</code></td>
+<code>$ip, $duration, $level, $username</code>. Not fired when only
+logins sent by other websites are refused</td>
 </tr>
 <tr>
 <td><code>jpkcom_hide_login_account_under_attack</code></td>
@@ -313,6 +342,13 @@ class="sourceCode php"><code class="sourceCode php"><span id="cb2-1"><a href="#c
 <td><code>jpkcom_hide_login_trust_localhost</code></td>
 <td>filter</td>
 <td>Whether requests from the server itself are exempt</td>
+</tr>
+<tr>
+<td><code>jpkcom_hide_login_foreign_xmlrpc</code></td>
+<td>filter</td>
+<td>Whether an XML-RPC login is refused because another website sent it:
+<code>$foreign, $origin</code>. Return <code>false</code> only for the
+<code>$origin</code> of an app of your own</td>
 </tr>
 <tr>
 <td><code>jpkcom_hide_login_block_auth_redirect</code></td>
