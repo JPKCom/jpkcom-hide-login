@@ -218,7 +218,7 @@ class JPKCom_Hide_Login_Login_Protection {
 		/**
 		 * Filters whether an XML-RPC request is refused because another website sent it.
 		 *
-		 * Return false for a browser app of your own on another domain. Its failed
+		 * Return false for a browser app of your own on another domain or subdomain. Its failed
 		 * logins are then counted, and any website that this applies to can close the
 		 * login page for a visitor.
 		 *

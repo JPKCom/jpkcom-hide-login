@@ -78,6 +78,7 @@ Every item was a real defect. `tests/integration/run.php` covers them with a rea
 - **Never run forwarding headers through `sanitize_text_field()`.** A stray `<!--` or an invalid byte sent by the visitor empties the text, the address appended by the proxy with it, and counting is off.
 - **Windows start with the first failure and are never extended**, for addresses and accounts. Background noise otherwise adds up for ever.
 - **No `mb_*` without a fallback**; WordPress runs without mbstring.
+- **The limit is approximate for simultaneous requests.** The counters are read and written back without a lock, so failures that end at the same instant overwrite each other (measured with artificially aligned requests: 10 at once often stay below 5; the hashing of the passwords spreads real ones enough). A lock would add a way to fail to every login. A test must therefore never expect the block after a parallel burst alone.
 - **A block must not renew itself.** Refused attempts fire `wp_login_failed` as well; they are not counted.
 - **Successful logins clear only the failures of that account.** Clearing the counter lets anyone with an account guess without limit.
 - **Never lock an account**, that would let strangers lock out the owner. An attacked account only lowers the limit per address.
