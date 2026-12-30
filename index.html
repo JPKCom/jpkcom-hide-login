@@ -1,98 +1,17 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>JPKCom Plugin Docs</title>
-  <style>
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/simpledotcss/2.3.7/simple.min.css" />
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>JPKCom Hide Login</title>
+	<link rel="stylesheet" href="https://jpkcom.github.io/jpkcss/v1/jpkcss-brand.min.css">
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">Plugin Documentation</h1>
+<a href="#_main">Skip to content</a>
+<header>
+<p><strong>Plugin Documentation</strong></p>
 </header>
+<main id="_main" tabindex="-1">
 <h1 id="jpkcom-hide-login">JPKCom Hide Login</h1>
 <p><strong>Plugin Name:</strong> JPKCom Hide Login<br />
 <strong>Plugin URI:</strong>
@@ -121,6 +40,14 @@ https://github.com/JPKCom/jpkcom-hide-login</p>
 <p>Rename wp-login.php to a custom slug, with brute force protection and
 IP whitelist management.</p>
 <hr />
+<nav aria-label="Contents">
+<ul>
+<li><a href="#description">Description</a></li>
+<li><a href="#installation">Installation</a></li>
+<li><a href="#faq">FAQ</a></li>
+<li><a href="#changelog">Changelog</a></li>
+</ul>
+</nav>
 <h2 id="description">Description</h2>
 <p><strong>JPKCom Hide Login</strong> moves the WordPress login page
 from <code>wp-login.php</code> to an address of your choice and blocks
@@ -271,67 +198,64 @@ cannot take the slug any more</li>
 plugin uses it on its own if the site has no pretty permalinks or the
 web server does not pass the short form on to WordPress.</p>
 <h4 id="brute-force-protection">Brute force protection</h4>
+<div aria-label="Brute force protection" role="region" tabindex="0">
 <table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
 <thead>
-<tr>
+<tr class="header">
 <th>Setting</th>
 <th>Default</th>
 <th>Range</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Maximum login attempts</td>
 <td>5</td>
 <td>1-100</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Attempt window</td>
 <td>900 seconds</td>
 <td>1-86400</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Block duration</td>
 <td>600 seconds</td>
 <td>1-86400</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Block repeat offenders longer (1 hour, then 1 day)</td>
 <td>on</td>
 <td></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Limit password reset mails</td>
 <td>on</td>
 <td></td>
 </tr>
-<tr>
+<tr class="even">
 <td>XML-RPC only with application passwords</td>
 <td>off</td>
 <td></td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Notify the administrator by e-mail, at most once an hour</td>
 <td>off</td>
 <td></td>
 </tr>
-<tr>
+<tr class="even">
 <td>Answer for blocked requests</td>
 <td>short message</td>
 <td>short message, 404 page of the theme, redirect to the home page</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Delete all data on uninstall</td>
 <td>off</td>
 <td></td>
 </tr>
 </tbody>
 </table>
+</div>
 <ul>
 <li>The attempt window starts with the first failed login and is not
 extended. A successful login clears the failures of that account
@@ -412,7 +336,7 @@ Settings → Hide Login (Network)</strong>.</p>
 <p>The slug can be set there for all sites. If the field is empty, every
 site uses its own from <strong>Settings → Hide Login</strong>.</p>
 <h4 id="wp-cli-commands">WP-CLI commands</h4>
-<div class="sourceCode" id="cb1"><pre
+<div class="sourceCode" id="cb1"><pre tabindex="0"
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Status and configuration</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login status</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">wp</span> jpkcom-hide-login status <span class="at">--format</span><span class="op">=</span>json</span>
@@ -474,11 +398,11 @@ them</li>
 <code>wp-config.php</code> removes it. To withdraw it only from AI
 agents connected through MCP, or to demand another capability, use the
 filters below.</p>
-<h4 id="constants-in-wp-config.php">Constants in wp-config.php</h4>
+<h4 id="constants-in-wp-configphp">Constants in wp-config.php</h4>
 <p>Add them before the line
 <code>/* That's all, stop editing! */</code>. None of them is
 required.</p>
-<div class="sourceCode" id="cb2"><pre
+<div class="sourceCode" id="cb2"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Login slug; takes priority over everything in the database</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_SLUG&#39;</span><span class="ot">,</span> <span class="st">&#39;my-entrance&#39;</span> )<span class="ot">;</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -512,21 +436,17 @@ class="sourceCode php"><code class="sourceCode php"><span id="cb2-1"><a href="#c
 <span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="co">// Slug as long as none has been saved</span></span>
 <span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_DEFAULT_SLUG&#39;</span><span class="ot">,</span> <span class="st">&#39;my-entrance&#39;</span> )<span class="ot">;</span></span></code></pre></div>
 <h4 id="hooks">Hooks</h4>
+<div aria-label="Hooks" role="region" tabindex="0">
 <table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
 <thead>
-<tr>
+<tr class="header">
 <th>Hook</th>
 <th>Type</th>
 <th>Purpose</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td><code>jpkcom_hide_login_failed_login</code></td>
 <td>action</td>
 <td>A failed login was counted:
@@ -534,55 +454,55 @@ class="sourceCode php"><code class="sourceCode php"><span id="cb2-1"><a href="#c
 sent by another website, so that nothing bans the visitor for them.
 WordPress itself fires <code>wp_login_failed</code> for these too</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>jpkcom_hide_login_ip_blocked</code></td>
 <td>action</td>
 <td>An address was blocked:
 <code>$ip, $duration, $level, $username</code>. Not fired when only
 logins sent by other websites are refused</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>jpkcom_hide_login_account_under_attack</code></td>
 <td>action</td>
 <td>An account is attacked from many addresses:
 <code>$username, $count</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>jpkcom_hide_login_trusted_proxies</code></td>
 <td>filter</td>
 <td>List of trusted proxies</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>jpkcom_hide_login_client_ip_header</code></td>
 <td>filter</td>
 <td>Header with the visitor address</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>jpkcom_hide_login_trust_localhost</code></td>
 <td>filter</td>
 <td>Whether requests from the server itself are exempt</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>jpkcom_hide_login_foreign_xmlrpc</code></td>
 <td>filter</td>
 <td>Whether an XML-RPC login is refused because another website sent it:
 <code>$foreign, $origin</code>. Return <code>false</code> only for the
 <code>$origin</code> of an app of your own</td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>jpkcom_hide_login_block_auth_redirect</code></td>
 <td>filter</td>
 <td>Return <code>false</code> to let <code>auth_redirect()</code> lead
 visitors to the login page. Default <code>true</code>, except for a home
 page that asks for a login</td>
 </tr>
-<tr>
+<tr class="odd">
 <td><code>jpkcom_hide_login_ability_capability</code></td>
 <td>filter</td>
 <td>Capability needed to run the ability:
 <code>$capability, $ability</code></td>
 </tr>
-<tr>
+<tr class="even">
 <td><code>jpkcom_hide_login_ability_meta</code></td>
 <td>filter</td>
 <td>Where the ability is offered: <code>$meta, $ability</code>.
@@ -591,20 +511,21 @@ clients, <code>$meta['show_in_rest'] = false</code> from REST</td>
 </tr>
 </tbody>
 </table>
+</div>
 <hr />
 <h2 id="faq">FAQ</h2>
 <h3 id="i-cant-find-the-login-page-any-more">I can’t find the login page
 any more!</h3>
 <p>The quickest way is a line in <code>wp-config.php</code>, by FTP or
 in the file manager of your host:</p>
-<div class="sourceCode" id="cb3"><pre
+<div class="sourceCode" id="cb3"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_SLUG&#39;</span><span class="ot">,</span> <span class="st">&#39;my-entrance&#39;</span> )<span class="ot">;</span></span></code></pre></div>
 <p>The login page is then at
 <code>https://yourdomain.com/my-entrance/</code>, whatever is stored in
 the database. If that address does not work either, try
 <code>https://yourdomain.com/?my-entrance</code>, which needs no rewrite
 rules. To get <code>wp-login.php</code> back instead:</p>
-<div class="sourceCode" id="cb4"><pre
+<div class="sourceCode" id="cb4"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_DISABLE&#39;</span><span class="ot">,</span> <span class="kw">true</span> )<span class="ot">;</span></span></code></pre></div>
 <p>Remove the line again when you are done.</p>
 <p>Other ways:</p>
@@ -637,19 +558,19 @@ apply to addresses, not to accounts</li>
 <li><strong>Database</strong> (adjust the table prefix <code>wp_</code>;
 no effect with a persistent object cache such as Redis):</li>
 </ul>
-<div class="sourceCode" id="cb5"><pre
+<div class="sourceCode" id="cb5"><pre tabindex="0"
 class="sourceCode sql"><code class="sourceCode sql"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">DELETE</span> <span class="kw">FROM</span> wp_options</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> option_name <span class="kw">LIKE</span> <span class="st">&#39;\_transient\_jpkcom\_hide\_login\_%&#39;</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>   <span class="kw">OR</span> option_name <span class="kw">LIKE</span> <span class="st">&#39;\_transient\_timeout\_jpkcom\_hide\_login\_%&#39;</span>;</span></code></pre></div>
 <p>On Multisite the data is in <code>wp_sitemeta</code>:</p>
-<div class="sourceCode" id="cb6"><pre
+<div class="sourceCode" id="cb6"><pre tabindex="0"
 class="sourceCode sql"><code class="sourceCode sql"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">DELETE</span> <span class="kw">FROM</span> wp_sitemeta</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> meta_key <span class="kw">LIKE</span> <span class="st">&#39;\_site\_transient\_jpkcom\_hide\_login\_%&#39;</span></span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>   <span class="kw">OR</span> meta_key <span class="kw">LIKE</span> <span class="st">&#39;\_site\_transient\_timeout\_jpkcom\_hide\_login\_%&#39;</span>;</span></code></pre></div>
 <p>Do not edit the whitelist via SQL.
 <code>jpkcom_hide_login_ip_whitelist</code> is a serialized PHP array;
 any other format, such as JSON, makes every entry ineffective.</p>
-<h3 id="my-site-is-behind-a-proxy-or-cdn.-what-do-i-have-to-do">My site
+<h3 id="my-site-is-behind-a-proxy-or-cdn-what-do-i-have-to-do">My site
 is behind a proxy or CDN. What do I have to do?</h3>
 <p>Behind a reverse proxy, a load balancer, a CDN or a container router
 WordPress sees the address of the proxy, not that of the visitor. A few
@@ -666,7 +587,7 @@ address (<code>mod_remoteip</code> for Apache,
 <code>ngx_http_realip_module</code> for nginx). Everything in WordPress
 then sees the right one and you need no setting here.</p>
 <p>Otherwise declare the proxy in <code>wp-config.php</code>:</p>
-<div class="sourceCode" id="cb7"><pre
+<div class="sourceCode" id="cb7"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_TRUSTED_PROXIES&#39;</span><span class="ot">,</span> <span class="st">&#39;10.0.0.5&#39;</span> )<span class="ot">;</span></span></code></pre></div>
 <ul>
 <li><strong>nginx, Traefik, HAProxy, Docker:</strong> enter the address
@@ -691,7 +612,7 @@ declared proxy overwrites this header; a proxy that passes it on
 unchanged lets visitors choose their address. If a declared proxy sends
 only a header you have not named, failed logins are not counted, because
 a block would hit everybody; the settings page says so.</p>
-<h3 id="what-do-visitors-see-at-wp-login.php">What do visitors see at
+<h3 id="what-do-visitors-see-at-wp-loginphp">What do visitors see at
 wp-login.php?</h3>
 <p>By default a short “Page not found” with status 404. In the settings
 you can choose the 404 page of your theme or a redirect to the home page
@@ -703,7 +624,7 @@ and WooCommerce keep working?</h3>
 blocked. The login, registration and password forms of WooCommerce stay
 where they are; failed logins there are counted like all others.</p>
 <h3
-id="are-wp-adminload-scripts.php-and-load-styles.php-still-reachable">Are
+id="are-wp-adminload-scriptsphp-and-load-stylesphp-still-reachable">Are
 wp-admin/load-scripts.php and load-styles.php still reachable?</h3>
 <p>With WordPress 7.2 and later this no longer matters: both files
 answer every request with <code>410 Gone</code>.</p>
@@ -714,7 +635,7 @@ it in the web server. Only wp-admin uses them, so restricting them to
 logged-in sessions is safe.</p>
 <p>nginx - the check has to be in the block that runs PHP, so copy the
 <code>fastcgi_*</code> lines from your existing one:</p>
-<pre class="nginx"><code>location ~ ^/wp-admin/load-(scripts|styles)\.php$ {
+<pre tabindex="0" class="nginx"><code>location ~ ^/wp-admin/load-(scripts|styles)\.php$ {
     if ($http_cookie !~* &quot;wordpress_logged_in_&quot;) {
         return 404;
     }
@@ -723,7 +644,7 @@ logged-in sessions is safe.</p>
     fastcgi_pass unix:/run/php/php-fpm.sock;
 }</code></pre>
 <p>Apache, <code>.htaccess</code> in <code>wp-admin/</code>:</p>
-<div class="sourceCode" id="cb9"><pre
+<div class="sourceCode" id="cb9"><pre tabindex="0"
 class="sourceCode apache"><code class="sourceCode apache"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">&lt;FilesMatch</span><span class="at"> &quot;^load-(scripts|styles)\.php$&quot;</span><span class="fu">&gt;</span></span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    <span class="ex">RewriteEngine</span><span class="ch"> </span><span class="kw">On</span></span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    RewriteCond<span class="st"> %{HTTP_COOKIE} !wordpress_logged_in_ [NC]</span></span>
@@ -742,7 +663,7 @@ there. Both links work.</p>
 log gets a line such as
 <code>[JPKCom Hide Login] blocked ip=203.0.113.7 duration=600 level=1</code>
 for every block. A filter for it:</p>
-<div class="sourceCode" id="cb10"><pre
+<div class="sourceCode" id="cb10"><pre tabindex="0"
 class="sourceCode ini"><code class="sourceCode ini"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[Definition]</span></span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="dt">failregex </span><span class="ot">=</span><span class="st"> \[JPKCom Hide Login\] blocked ip=&lt;ADDR&gt; duration=</span></span></code></pre></div>
 <p>Set <code>maxretry = 1</code> in the jail. The plugin writes one line
@@ -798,7 +719,7 @@ shows 404</h4>
 The only exception is a home page that asks for a login, as on a
 members’ site. If you want all pages to lead to the login and accept
 that the address becomes known:</p>
-<div class="sourceCode" id="cb11"><pre
+<div class="sourceCode" id="cb11"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>add_filter( <span class="st">&#39;jpkcom_hide_login_block_auth_redirect&#39;</span><span class="ot">,</span> <span class="st">&#39;__return_false&#39;</span> )<span class="ot">;</span></span></code></pre></div>
 <h4 id="another-plugin-tells-visitors-the-login-url">Another plugin
 tells visitors the login URL</h4>
@@ -843,7 +764,7 @@ to the login only on the <code>init</code> hook is skipped at the slug
 without a message. If your captcha or single sign-on is missing there,
 look for an update of that plugin (CreaCaptcha needs a version later
 than 1.3.2), or set:</p>
-<div class="sourceCode" id="cb12"><pre
+<div class="sourceCode" id="cb12"><pre tabindex="0"
 class="sourceCode php"><code class="sourceCode php"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">define</span>( <span class="st">&#39;JPKCOM_HIDE_LOGIN_SERVE_LATE&#39;</span><span class="ot">,</span> <span class="kw">true</span> )<span class="ot">;</span></span></code></pre></div>
 <p>The login page is then served after all plugins have loaded, as
 <code>wp-login.php</code> is without this plugin.
@@ -869,7 +790,7 @@ without your login URL.</p>
 <hr />
 <h3 id="technical-details">Technical Details</h3>
 <h4 id="files">Files</h4>
-<pre><code>jpkcom-hide-login/
+<pre tabindex="0"><code>jpkcom-hide-login/
 ├── jpkcom-hide-login.php          # Bootstrap
 ├── uninstall.php                  # Removes data when the plugin is deleted
 └── includes/
@@ -912,7 +833,7 @@ are removed every hour.</p>
 verifies before it installs anything. Releases from 1.3.0 on also have a
 signed proof that the ZIP was built by the workflow of this
 repository:</p>
-<div class="sourceCode" id="cb14"><pre
+<div class="sourceCode" id="cb14"><pre tabindex="0"
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">gh</span> attestation verify jpkcom-hide-login.zip <span class="at">--repo</span> JPKCom/jpkcom-hide-login</span></code></pre></div>
 <h4 id="requirements">Requirements</h4>
 <ul>
@@ -921,7 +842,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href=
 </ul>
 <hr />
 <h2 id="changelog">Changelog</h2>
-<h3 id="section">1.5.1</h3>
+<h3 id="151">1.5.1</h3>
 <p>There is nothing to do when updating. Only a browser app on another
 domain or subdomain that logs in through XML-RPC has to be let in, see
 below.</p>
@@ -975,7 +896,7 @@ unchanged</li>
 asks for new versions of the JPKCom plugins. Until now a new release
 could take up to 30 hours to appear there</li>
 </ul>
-<h3 id="section-1">1.5.0</h3>
+<h3 id="150">1.5.0</h3>
 <p>Nothing changes for visitors or at the login page unless you set one
 of the new switches. <code>wp jpkcom-hide-login check</code> requests
 more addresses and may therefore report a disclosure it used to
@@ -1000,7 +921,7 @@ usually redirected to the cart) and the MCP login of AI Engine</li>
 the login page are stopped. That applies to those of WordPress itself,
 not to those of other plugins</li>
 </ul>
-<h3 id="section-2">1.4.0</h3>
+<h3 id="140">1.4.0</h3>
 <p>Nothing changes for visitors or at the login page, and there is
 nothing to do when updating.</p>
 <ul>
@@ -1017,7 +938,7 @@ sees. The answer contains neither the login URL nor any address.
 ends in <code>/0</code> no longer claims that it covers every address;
 it covers those of IPv4 or of IPv6</li>
 </ul>
-<h3 id="section-3">1.3.1</h3>
+<h3 id="131">1.3.1</h3>
 <p>Completes the brute force protection of 1.3.0. No settings change,
 and there is nothing to do when updating.</p>
 <ul>
@@ -1041,7 +962,7 @@ addresses also leave the list of blocks</li>
 <code>maxretry = 1</code>; what the settings page can and cannot
 recognise about proxies; where blocked addresses are stored</li>
 </ul>
-<h3 id="section-4">1.3.0</h3>
+<h3 id="130">1.3.0</h3>
 <p>A large release: it closes several ways to find out the login URL,
 makes the plugin work in setups where it used to lock everybody out, and
 reworks the brute force protection. Settings and slug are kept.</p>
@@ -1159,7 +1080,7 @@ removes all data if you want it to</li>
 tests against a real WordPress 6.9 and 7.2 in four layouts, and carry a
 signed proof of origin</li>
 </ul>
-<h3 id="section-5">1.2.14</h3>
+<h3 id="1214">1.2.14</h3>
 <ul>
 <li>Fixed: <code>wp jpkcom-hide-login blocked clear</code> with nothing
 blocked ended with “Error: Failed to clear blocked IPs.” and exit status
@@ -1178,7 +1099,7 @@ release package, which would have replaced the working tree. WordPress
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.2 (tested
 against 7.2-RC6), and tested with WP-CLI 3.0.1</li>
 </ul>
-<h3 id="section-6">1.2.13</h3>
+<h3 id="1213">1.2.13</h3>
 <ul>
 <li>Changed: with <code>WP_DEBUG</code> on, updater messages in the
 debug log now read <code>JPKCom Plugin Updater: …</code> like those of
@@ -1196,7 +1117,7 @@ the 1.2.7 statement that every finding except
 <code>plugin_updater_detected</code> was cleared no longer applies to
 the updater</li>
 </ul>
-<h3 id="section-7">1.2.12</h3>
+<h3 id="1212">1.2.12</h3>
 <ul>
 <li>Added: updates for inactive JPKCom plugins. WordPress never runs the
 code of a deactivated plugin, so its own updater never ran and it was
@@ -1219,14 +1140,14 @@ the renamed folder. Update information is fetched only for users who can
 update plugins, in WordPress’s update cron and in WP-CLI, never for
 anonymous visitors</li>
 </ul>
-<h3 id="section-8">1.2.11</h3>
+<h3 id="1211">1.2.11</h3>
 <ul>
 <li>Added: a plugin icon. The update manifest now points WordPress to
 the JPKCom logo, so the Updates screen (Dashboard → Updates) shows it
 next to this plugin instead of the generic pattern wordpress.org
 generates from the slug</li>
 </ul>
-<h3 id="section-9">1.2.10</h3>
+<h3 id="1210">1.2.10</h3>
 <ul>
 <li>Security: the plugin header now carries
 <code>Update URI: https://github.com/JPKCom/jpkcom-hide-login</code>.
@@ -1241,7 +1162,7 @@ fetches the manifest once instead of once per site; on a single site
 nothing changes. The old per-site entries expire on their own within a
 day</li>
 </ul>
-<h3 id="section-10">1.2.9</h3>
+<h3 id="129">1.2.9</h3>
 <ul>
 <li>Changed: the update manifest generator now defaults a missing
 <code>Network:</code> header to false instead of true, matching
@@ -1255,7 +1176,7 @@ repository are now English throughout, and the developer notes in
 <code>CLAUDE.md</code> were translated and trimmed. No effect on the
 shipped plugin</li>
 </ul>
-<h3 id="section-11">1.2.8</h3>
+<h3 id="128">1.2.8</h3>
 <ul>
 <li>Changed: <code>Tested up to</code> raised to WordPress 7.1</li>
 <li>Changed: the bundled updater’s runtime floor now matches the
@@ -1269,7 +1190,7 @@ and <code>tested</code> now say 6.9 and 7.1. They only apply when the
 README metadata cannot be read, but a stale fallback would have
 published a minimum the plugin no longer supports</li>
 </ul>
-<h3 id="section-12">1.2.7</h3>
+<h3 id="127">1.2.7</h3>
 <ul>
 <li><strong>Fixed:</strong> a block renewed itself for as long as anyone
 kept trying. A rejected attempt still fired
@@ -1335,14 +1256,14 @@ constant (default off). It used to write ~10 lines per request on any
 <code>$_GET</code> of every login attempt — password-reset keys
 included</li>
 </ul>
-<h3 id="section-13">1.2.6</h3>
+<h3 id="126">1.2.6</h3>
 <ul>
 <li>Changed: the plugin banners
 (<code>assets/banner-1544x500.avif</code>,
 <code>assets/banner-772x250.avif</code>) are now a plain
 <code>#3c4955</code> surface with no lettering</li>
 </ul>
-<h3 id="section-14">1.2.5</h3>
+<h3 id="125">1.2.5</h3>
 <ul>
 <li><strong>Security:</strong> the client IP is now taken from
 <code>REMOTE_ADDR</code>; <code>X-Forwarded-For</code>,
@@ -1380,7 +1301,7 @@ upgrade</li>
 regression tests for every issue above, each written to fail against the
 previous implementation. Run in CI on every pull request</li>
 </ul>
-<h3 id="section-15">1.2.4</h3>
+<h3 id="124">1.2.4</h3>
 <ul>
 <li>Security: update packages are now verified <em>before</em>
 installation — the verified file is handed to WordPress instead of being
@@ -1405,14 +1326,14 @@ instead of being retried on every admin request</li>
 <li>Added: CI workflow on every pull request (PHP lint, named-argument
 check, YAML validation, action-pinning guard)</li>
 </ul>
-<h3 id="section-16">1.2.3 (2026-06-16)</h3>
+<h3 id="123-2026-06-16">1.2.3 (2026-06-16)</h3>
 <ul>
 <li>Raised the minimum WordPress version to 6.9 and “Tested up to” to
 WordPress 7.0</li>
 <li>Switched license metadata to the SPDX identifier
 <code>GPL-2.0-or-later</code> with the HTTPS license URI</li>
 </ul>
-<h3 id="section-17">1.2.2 (2026-06-16)</h3>
+<h3 id="122-2026-06-16">1.2.2 (2026-06-16)</h3>
 <ul>
 <li>Security: updater prefers an exact match against the manifest
 <code>download_url</code> over the slug heuristic, so a tampered
@@ -1429,7 +1350,7 @@ completing the <code>no_update</code> transient entry
 (<code>new_version</code>, <code>package</code>, <code>tested</code>,
 <code>requires_php</code>)</li>
 </ul>
-<h3 id="section-18">1.2.1 (2026-03-13)</h3>
+<h3 id="121-2026-03-13">1.2.1 (2026-03-13)</h3>
 <h4 id="fixed-1">Fixed</h4>
 <ul>
 <li><strong>ZIP-Upload Fix</strong> - Manual ZIP uploads via WP-Admin no
@@ -1438,7 +1359,7 @@ longer fail with “invalid URL” error during checksum verification</li>
 creates ZIP with top-level plugin folder, ensuring WordPress correctly
 recognizes updates</li>
 </ul>
-<h3 id="section-19">1.2.0 (2025-11-12)</h3>
+<h3 id="120-2025-11-12">1.2.0 (2025-11-12)</h3>
 <h4 id="added-1">Added</h4>
 <ul>
 <li><strong>IP Whitelist Management</strong> - Add trusted IPs that will
@@ -1467,7 +1388,7 @@ via <code>wp jpkcom-hide-login cleanup</code></li>
 management for all plugin features</li>
 </ul>
 <p>…</p>
-<h3 id="section-20">1.0.0 (2024-11-30)</h3>
+<h3 id="100-2024-11-30">1.0.0 (2024-11-30)</h3>
 <ul>
 <li>Initial Release</li>
 <li>Basic login URL masking</li>
@@ -1476,5 +1397,6 @@ management for all plugin features</li>
 <li>Basic admin settings</li>
 </ul>
 <hr />
+</main>
 </body>
 </html>
